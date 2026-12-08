@@ -19,10 +19,44 @@ from m_wave.core.reporting.reporter import Reporter
 # local core
 
 
-@dataclass
-class MTLUiPayload:
+class CheckSecurityOption(str, Enum):
     """
-    Data class that captures the extension's UI for manipulation during processing.
+    Enum:
+    Determines if the processor should check security strings.
+
+    ``NONE``    = Default, Should cause errors for option not selected.
+    ``YES``     = Process shall check security strings
+    ``NO``      = Process shall not check security strings
+    """
+
+    NONE = "ERROR"
+    YES = "check security strings"
+    NO = "not check security strings"
+
+
+class ProcessorTypeOption(str, Enum):
+    """
+    Enum:
+    Determines the process type.
+
+    ``NONE``        = Default, should cause errors for option not selected.
+    ``DOWNLOAD``    = Process shall download the MTL/CMD from Mango.
+    ``APPEND``      = Process shall append data to a copy of the MLT/CMD.
+    ``COMPARE``     = Process shall compare data between the MTL/CMD and a PI Builder
+                      input file.
+    """
+
+    NONE = "ERROR"
+    COMPARE = "compare"
+    APPEND = "append"
+    DOWNLOAD = "download"
+
+
+@dataclass
+class UIRefs:
+    """
+    Data class that captures this extension's UI widgets as referneces for manipulation
+    during processing.
     """
 
     progress_bar: tkb.Progressbar
@@ -34,41 +68,16 @@ class MTLUiPayload:
     pib_path: tkb.StringVar
 
 
-class MTLEnvironmentTypes(str, Enum):
-    """
-    Enum for the MTL process type selection.
-    Processes should determine if they should exclude special keys when comparing
-    like or differing environments. Like environments should check keys like
-    security strings for differences, differing environments will always have artifacts
-    with these types of keys and should be updated manually by the user.
-    """
-
-    NONE = "none"
-    SAME = "same"
-    DIFF = "different"
-
-
-class MTLProcessorType(str, Enum):
-    """
-    Enum for the MTL process type selection.
-    """
-
-    NONE = "none"
-    COMPARE = "compare"
-    APPEND = "append"
-    DOWNLOAD = "download"
-
-
 @dataclass(frozen=True)
-class MTLProcessorRequest:
+class ProcessorRequest:
     """
     Data class that captures a user request for the MTL process.
     """
 
-    process_type: MTLProcessorType
+    process_type: ProcessorTypeOption
     user: str
     start_datetime: datetime
-    env_types: MTLEnvironmentTypes
+    check_security: CheckSecurityOption
     filter: str
     mtl_worksheet_name: str
     mtl_file_path: Path

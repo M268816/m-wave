@@ -9,19 +9,20 @@ from m_wave.core.gui_events import UIEvent
 
 
 @dataclass(frozen=True)
-class EventExample(UIEvent):
+class EventStatusExample(UIEvent):
     """
-    Processor event when the status ui changes.
+    Processor event to sumulate ui changes for strings.
+    Updates the UI Status String
     """
 
     message: str
 
 
 @dataclass(frozen=True)
-class EventExampleTwo(UIEvent):
+class EventCountExample(UIEvent):
     """
-    Unused, but an example of multiple event types.
+    Processor event to simulate ui changes for integers.
+    Updates the UI Row Count Integer
     """
 
-    progress: int
-    button_state: str
+    count: int

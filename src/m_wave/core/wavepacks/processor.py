@@ -4,22 +4,27 @@
 # This tool was created with the help of AI.
 
 """
-Example WavePack processor: the reference pattern for using the Reporter.
+Base processor for WavePacks.
+
+The Processor has no Tk widget references. Modules can emit plain UIEvent data
+through an injected callback; the controller decides how to handle eace event.
+
+Note: Notificaiton calls through reporter.notifier ui call events still remain a
+concern.
 
     reporter.journal    what a technical reviewer needs to follow the run
     reporter.artifacts  files a technical reviewer can open (before/after, CSVs)
     reporter.debug      detail only you need when debugging
     reporter.notifier   pop-ups / questions for the person at the screen
-    (return value)      the PDF template: the summary for non-technical reviewers
 
-The processor never imports tkinter or ttkbootstrap. Everything the user sees
+The processor should never import tkinter or ttkbootstrap. Everything the user sees
 goes through reporter.notifier, so the processor can be tested without a GUI.
 """
 
 # stdlib
 
 # local
-from m_wave.core.gui_events import UIEventSink, ignore_ui_event
+from m_wave.core.gui_events import UIEvent, UIEventSink, ignore_ui_event
 from m_wave.core.reporting.reporter import Reporter
 
 
@@ -29,12 +34,20 @@ class WavePackProcessor:
         reporter: Reporter,
         ui_event_sink: UIEventSink | None = None,
     ) -> None:
-        self._emit_ui_event = ui_event_sink or ignore_ui_event
+        self._ui_event_sink: UIEventSink = (
+            ui_event_sink if ui_event_sink is not None else ignore_ui_event
+        )
 
         self.reporter = reporter
         self.journal = reporter.journal
         self.debug = reporter.debug
         self.notify = reporter.notifier
+
+    def emit_ui_event(self, event: UIEvent) -> None:
+        """
+        Forward a plain event to the injected callback.
+        """
+        self._ui_event_sink(event)
 
     def ui_emitter(self) -> None:
         """

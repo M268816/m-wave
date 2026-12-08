@@ -238,7 +238,7 @@ class Journal:
 
     def error_divider(self) -> None:
         """~~~~ A plain line. Not copied to the DebugLog."""
-        self._write("INFO", ["~" * WIDTH], debug_text=None)
+        self._write("ERROR", ["~" * WIDTH], debug_text=None)
 
     def open_file(self, file_path: Path) -> None:
         """

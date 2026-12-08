@@ -52,10 +52,10 @@ from m_wave.extensions.mtl.function.extract import DataExtractor
 from m_wave.extensions.mtl.utils.metadata import Metadata
 from m_wave.extensions.mtl.utils.paths import MTL_DEMO_VIDEO_PATH, MTL_INSTRUCTIONS_PATH
 from m_wave.extensions.mtl.utils.utils import (
-    MTLEnvironmentTypes,
-    MTLProcessorRequest,
-    MTLProcessorType,
-    MTLUiPayload,
+    CheckSecurityOption,
+    ProcessorRequest,
+    ProcessorTypeOption,
+    UIRefs,
 )
 
 
@@ -94,8 +94,8 @@ class MTLFrame(WavePackGUI):
         self.opt_mtl_path = tkb.StringVar(value="Select a file or import from ManGo.")
         self.opt_pib_path = tkb.StringVar(value="Select a file.")
         self.opt_filter = tkb.StringVar()
-        self.opt_process = tkb.StringVar(value=MTLProcessorType.NONE)
-        self.opt_env_types = tkb.StringVar(value=MTLEnvironmentTypes.NONE)
+        self.opt_process = tkb.StringVar(value=ProcessorTypeOption.NONE)
+        self.opt_check_security = tkb.StringVar(value=CheckSecurityOption.NONE)
         self.mtl_version = tkb.StringVar(value="Import needed.")
         self._mtl_is_selected = tkb.BooleanVar(value=False)
         self._input_is_selected = tkb.BooleanVar(value=False)
@@ -443,14 +443,18 @@ class MTLFrame(WavePackGUI):
         self.opt_mtl_worksheet_name.set(default_value)
 
         env_type_label = tkb.Label(
-            bottom_row, text="Environment Types:", padding=PAD, width=width, anchor=E
+            bottom_row,
+            text="Check Security Strings:",
+            padding=PAD,
+            width=width,
+            anchor=E,
         )
         env_type_label.pack(side=LEFT, padx=PAD_X)
 
         env_types = {
-            "Please select the environments": MTLEnvironmentTypes.NONE,
-            "Processing the same environment": MTLEnvironmentTypes.SAME,
-            "Processing different environments": MTLEnvironmentTypes.DIFF,
+            "Please Select an Option": CheckSecurityOption.NONE,
+            "Yes": CheckSecurityOption.YES,
+            "No": CheckSecurityOption.NO,
         }
         self.comparison_type_cbox = tkb.Combobox(
             bottom_row, values=list(env_types.keys())
@@ -462,7 +466,7 @@ class MTLFrame(WavePackGUI):
             lambda e: self._on_compare_type_selected(e, env_map=env_types),
         )
         default_type = self.comparison_type_cbox.get()
-        self.opt_env_types.set(
+        self.opt_check_security.set(
             env_types[default_type]
         )  # returns the enum value (default: "none")
 
@@ -496,7 +500,7 @@ class MTLFrame(WavePackGUI):
         """
         _ = event
         val = self.comparison_type_cbox.get()
-        self.opt_env_types.set(env_map[val])
+        self.opt_check_security.set(env_map[val])
 
     def _build_text_display(self) -> None:
         """
@@ -523,7 +527,7 @@ class MTLFrame(WavePackGUI):
             frame,
             text="Append",
             variable=self.opt_process,
-            value=MTLProcessorType.APPEND.value,
+            value=ProcessorTypeOption.APPEND.value,
         )
         self.radio_append.pack(side=LEFT, padx=PAD_X, pady=PAD_Y, fill=Y)
 
@@ -531,7 +535,7 @@ class MTLFrame(WavePackGUI):
             frame,
             text="Compare",
             variable=self.opt_process,
-            value=MTLProcessorType.COMPARE.value,
+            value=ProcessorTypeOption.COMPARE.value,
         )
         self.radio_compare.pack(side=LEFT, padx=PAD_X, pady=PAD_Y, fill=Y)
 
@@ -551,18 +555,18 @@ class MTLFrame(WavePackGUI):
         objects to the process thread.
         """
 
-        req = MTLProcessorRequest(
-            process_type=MTLProcessorType.DOWNLOAD,
+        req = ProcessorRequest(
+            process_type=ProcessorTypeOption.DOWNLOAD,
             user=self.context.user_id,
             start_datetime=datetime.now(UTC),
-            env_types=MTLEnvironmentTypes.NONE,
-            filter="MTL_CMD Download",  # ignore the filer here and use "MTL/CMD Download"
+            check_security=CheckSecurityOption.NONE,
+            filter="MTL_CMD ManGo Download",
             mtl_worksheet_name=self.opt_mtl_worksheet_name.get(),
             mtl_file_path=Path(self.opt_mtl_path.get()),
             pib_file_path=Path(self.opt_pib_path.get()),
         )
 
-        ui = MTLUiPayload(
+        ui = UIRefs(
             progress_bar=self.progress_bar,
             process_button=self.process_button,
             opt_process=self.opt_process,
@@ -571,23 +575,6 @@ class MTLFrame(WavePackGUI):
             mtl_path=self.opt_mtl_path,
             pib_path=self.opt_pib_path,
         )
-
-        # req = MTLRequest(
-        #     MTLProcessorType.DOWNLOAD,
-        #     MTLEnvironmentTypes.NONE,
-        #     self.opt_filter.get(),
-        #     self.opt_data_table.get(),
-        #     Path(self.opt_mtl_path.get()),
-        #     Path(self.opt_pib_path.get()),
-        # )
-        # ui = MTLUi(
-        #     self.progress_bar,
-        #     self.process_button,
-        #     self.opt_process,
-        #     self.stext,
-        #     self.mtl_version,
-        #     self.opt_mtl_path,
-        # )
 
         self.controller.start_process(req, ui)
         self._mtl_is_selected.set(True)
@@ -601,12 +588,12 @@ class MTLFrame(WavePackGUI):
             self.write("Please select both files to start process.")
             return
 
-        if self.opt_env_types.get() == MTLEnvironmentTypes.NONE.value:
+        if self.opt_check_security.get() == CheckSecurityOption.NONE.value:
             self.write("Plase select if you are processing the same or different")
             self.write("PI environments.")
             return
 
-        if self.opt_process.get() == MTLProcessorType.NONE.value:
+        if self.opt_process.get() == ProcessorTypeOption.NONE.value:
             self.write("Please select a process option.")
             self.write(
                 "Comparisons will compare data between PI Builder and the MTL/CMD."
@@ -617,18 +604,18 @@ class MTLFrame(WavePackGUI):
             self.write("A PI Builder csv, or update existing records.")
             return
 
-        req = MTLProcessorRequest(
-            MTLProcessorType(self.opt_process.get()),
+        req = ProcessorRequest(
+            ProcessorTypeOption(self.opt_process.get()),
             self.context.user_id,
             datetime.now(UTC),
-            MTLEnvironmentTypes(self.opt_env_types.get()),
+            CheckSecurityOption(self.opt_check_security.get()),
             self.opt_filter.get(),
             self.opt_mtl_worksheet_name.get(),
             Path(self.opt_mtl_path.get()),
             Path(self.opt_pib_path.get()),
         )
 
-        ui = MTLUiPayload(
+        ui = UIRefs(
             self.progress_bar,
             self.process_button,
             self.opt_process,

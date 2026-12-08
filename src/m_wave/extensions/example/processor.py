@@ -12,8 +12,8 @@ Example WavePack processor: the reference pattern for using the Reporter.
     reporter.notifier   pop-ups / questions for the person at the screen
     (return value)      the PDF template: the summary for non-technical reviewers
 
-The processor never imports tkinter or ttkbootstrap. Everything the user sees
-goes through reporter.notifier, so the processor can be tested without a GUI.
+The processor shoould not access Tk widgets. Progress is emitted as plain UIEvent
+data through the injected callback. Notification interactions are kept separate.
 """
 
 # stdlib
@@ -23,12 +23,11 @@ from pathlib import Path
 from time import sleep
 
 # local
-from m_wave.core.gui_events import UIEventSink
 from m_wave.core.reporting.pdf_utils import PDFReportStatus
-from m_wave.core.reporting.reporter import Reporter
 from m_wave.core.wavepacks.processor import WavePackProcessor
 from m_wave.extensions.example.gui_events import (
-    EventExample,
+    EventCountExample,
+    EventStatusExample,
 )
 from m_wave.extensions.example.pdf_template import ExamplePDFReportTemplate
 
@@ -45,14 +44,11 @@ class ProcessorRequest:
 
 
 class Processor(WavePackProcessor):
-    def __init__(self, reporter: Reporter, event_sink: UIEventSink) -> None:
-        super().__init__(reporter, event_sink)
-
-    def ui_emitter(self, message: str) -> None:
+    def _ui_emitter(self, message: str) -> None:
         """
         This example emitter sends a "status string" update event to the GUI.
         """
-        self._emit_ui_event(EventExample(message))
+        self.emit_ui_event(EventStatusExample(message))
 
     def _read_csv(self, path: Path) -> list[list[str]]:
         with open(path, newline="", encoding="utf-8-sig") as file:
@@ -96,8 +92,10 @@ class Processor(WavePackProcessor):
         catches it and the Reporter produces an ERRORED summary.
         """
         self.journal.title("This is an example WavePack")
+        self._ui_emitter("Starting the example process..")
 
         # STEP 0: simulate long processes
+        self._ui_emitter("Simulating an intensive process...")
         self.journal.heading("Step 0: Simulating an intensive process.")
         self.journal.info(
             "It may seem as if the app stalled, but it is just using time.sleep() calls."
@@ -106,6 +104,7 @@ class Processor(WavePackProcessor):
         self.journal.info("✅ Completed!")
 
         # STEP 1: read the input
+        self._ui_emitter("Reading the input file...")
         self.journal.heading("Step 1: Read the input file")
         self.journal.info(f"File: {request.file_path}")
         self.debug.debug(
@@ -128,6 +127,11 @@ class Processor(WavePackProcessor):
         rows = self._read_csv(request.file_path)
         self.journal.info(f"Read {len(rows):,} rows.")
 
+        # reminder: emit_to_ui can also be called wihout the introduction of
+        # a class method, as seen here, that updates the integer that holds the
+        # row count of the read csv file.
+        self.emit_ui_event(EventCountExample(count=len(rows)))
+
         if not rows:
             go_on = self.reporter.notifier.ask(
                 "The file has no rows. Continue anyway?", default=False
@@ -137,6 +141,7 @@ class Processor(WavePackProcessor):
                 return self._make_template(PDFReportStatus.FAIL, rows)
 
         # STEP 2: format
+        self._ui_emitter("Formatting the data...")
         self.journal.heading("Step 2: Format the data")
         formatted = [[cell.strip() for cell in row] for row in rows]
         changed = sum(1 for before, after in zip(rows, formatted) if before != after)
@@ -148,7 +153,9 @@ class Processor(WavePackProcessor):
         )
 
         # STEP 3: decide the result
+        self._ui_emitter("Preparing the report summary...")
         self.journal.heading("Step 3: Result")
         status = PDFReportStatus.PASS
         self.journal.info(f"Result: {status.label}")
+        self._ui_emitter("Processing complete.")
         return self._make_template(status, formatted)

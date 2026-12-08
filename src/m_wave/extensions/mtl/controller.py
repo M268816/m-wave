@@ -20,9 +20,9 @@ from m_wave.core.wavepacks.controller import WavePackController
 from m_wave.extensions.mtl.processor import EventMTLDownloaded, MTLProcessor
 from m_wave.extensions.mtl.utils.paths import get_mtl_config_path
 from m_wave.extensions.mtl.utils.utils import (
-    MTLProcessorRequest,
-    MTLProcessorType,
-    MTLUiPayload,
+    ProcessorRequest,
+    ProcessorTypeOption,
+    UIRefs,
 )
 
 
@@ -33,7 +33,7 @@ class MTLController(WavePackController):
 
     def __init__(self, app: tkb.Window, context: AppContext):
         super().__init__(app, context)
-        self._ui_payload: MTLUiPayload | None = None
+        self._ui_refs: UIRefs | None = None
         self._ui_updating = False
         self.processor = MTLProcessor(
             self.reporter, emit_event=self._queue_processor_event
@@ -65,7 +65,7 @@ class MTLController(WavePackController):
         """
         Main thread handler, translates processor data into widget updates.
         """
-        ui = self._ui_payload
+        ui = self._ui_refs
         if ui is None:
             return
 
@@ -73,27 +73,32 @@ class MTLController(WavePackController):
             ui.mtl_version.set(event.revision)
             ui.mtl_path.set(str(event.path))
 
-    def _update_progress_ui(
-        self, ui: MTLUiPayload, state=DISABLED, start: bool = True
-    ) -> None:
-        ui.process_button.config(state=state)
-        if start:
-            ui.progress_bar.start()
-        else:
+    def _toggle_progress_ui(self, ui: UIRefs, stop: bool = False) -> None:
+        """
+        Toggle the process button and progress bar states between running/disabled
+        and stopped/normal.
+
+        ``stop``: Boolean (Default: False)
+        """
+        if stop:
             ui.progress_bar.stop()
+            ui.process_button.config(state=NORMAL)
+        else:
+            ui.progress_bar.start()
+            ui.process_button.config(state=DISABLED)
 
     def _finish_process_ui(self) -> None:
         """
         Main thread handler for restoring controls after a worker runs.
         """
-        ui = self._ui_payload
+        ui = self._ui_refs
         if ui is not None:
-            self._update_progress_ui(ui, state=NORMAL, start=False)
+            self._toggle_progress_ui(ui, stop=True)
 
-        self._ui_payload = None
+        self._ui_refs = None
         self._ui_updating = False
 
-    def start_process(self, request: MTLProcessorRequest, ui: MTLUiPayload) -> None:
+    def start_process(self, request: ProcessorRequest, ui: UIRefs) -> None:
         """
         Called on the main thread when the user clicks the process button.
         """
@@ -103,13 +108,13 @@ class MTLController(WavePackController):
 
         self.display_journal_to(ui.text_box)
 
-        if request.process_type == MTLProcessorType.APPEND:
-            self.notify.info("This process is currently disabled.")
+        if request.process_type == ProcessorTypeOption.APPEND:
+            self.notify.info("This process type is currently disabled.")
             return
 
-        self._ui_payload = ui
+        self._ui_refs = ui
         self._ui_updating = True
-        self._update_progress_ui(ui)
+        self._toggle_progress_ui(ui)
 
         self.process_thread = Thread(
             target=self._worker_thread,
@@ -121,12 +126,12 @@ class MTLController(WavePackController):
             self.process_thread.start()
         except Exception:
             # Thread creation failed
-            self._update_progress_ui(ui, state=NORMAL, start=False)
-            self._ui_payload = None
+            self._toggle_progress_ui(ui, stop=True)
+            self._ui_refs = None
             self._ui_updating = False
             raise
 
-    def _worker_thread(self, request: MTLProcessorRequest) -> None:
+    def _worker_thread(self, request: ProcessorRequest) -> None:
         """
         Worker thread for one completed process run.
             start_process -> processor.run -> report.finish (or report.finish_with_error)
@@ -139,25 +144,28 @@ class MTLController(WavePackController):
                 else "Unfiltered Report"
             )
             report = reporter.start_report(report_name)
-            if request.process_type == MTLProcessorType.DOWNLOAD:
+            if request.process_type == ProcessorTypeOption.DOWNLOAD:
                 pdf_template = self.processor.download_mtl(request)
-                reporter.finish_report(pdf_template)
-                reporter.notifier.info(
-                    f"Process finished: {pdf_template.status.label}\n"
-                    f"Results saved to: {report.folder.name}"
-                )
-            elif request.process_type == MTLProcessorType.COMPARE:
+            elif request.process_type == ProcessorTypeOption.COMPARE:
                 pdf_template = self.processor.run_comparison(request)
-                reporter.finish_report(pdf_template)
-                reporter.notifier.info(
-                    f"Process finished: {pdf_template.status.label}\n"
-                    f"Results saved to : {report.folder.name}"
-                )
+            elif request.process_type == ProcessorTypeOption.APPEND:
+                pdf_template = self.processor.run_append(request)
             else:
                 self.notify.info(
-                    "How... did you get here? No processor type was found, but the app attempted to process something."
+                    "How... how did you get here? No processor type was found, "
+                    "but the app attempted to process something.\n"
+                    f"Process type: {request.process_type}"
                 )
+                raise TypeError(
+                    "Processor Type given not in ProcessorTypeOption or NONE."
+                )
+                return
 
+            reporter.finish_report(pdf_template)
+            reporter.notifier.info(
+                f"Process finished: {pdf_template.status.label}\n"
+                f"Results saved to: {report.folder.name}"
+            )
         except Exception as error:
             reporter.finish_report_with_error(error)
             self.notify.error(

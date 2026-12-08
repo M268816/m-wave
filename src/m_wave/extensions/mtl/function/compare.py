@@ -818,7 +818,7 @@ class Comparisons:
 
             for _, row in group.iterrows():
                 # TODO: Add an error divider instead of using this
-                self.journal.error("!!!")
+                self.journal.error_divider()
                 ###
                 self.journal.error(f"{'Column':>{key_width}}: {row['column']}")
                 self.journal.error(f"    {MTL_NAME:>{name_width}}: {row[MTL_NAME]}")

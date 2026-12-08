@@ -591,9 +591,7 @@ class Formatting:
         try:
             if use_version:
                 if "Version" not in _input.columns:
-                    _input["Version"] = float(self.metadata.get_mtl_version()) + float(
-                        1
-                    )
+                    _input["Version"] = float(self.metadata.mtl_version) + float(1)
             else:
                 _input = _input.drop(columns=["Version"], errors="ignore")
                 _mtl = _mtl.drop(columns=["Version"], errors="ignore")
