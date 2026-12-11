@@ -186,6 +186,7 @@ class DataAppender:
             self.journal.heading("Step 2: Validate columns, keys and duplicates")
             pib_raw = self._validate_schema(mtl_raw, pib_raw, keys)
             pib_raw = self._reject_invalid_rows(pib_raw, keys)
+            pib_raw = self.formatter.normalize_pi_builder_config_strings(pib_raw)
             self._check_duplicates(mtl_raw, pib_raw, keys)
 
             # 3. Plan -------------------------------------------------------
@@ -484,6 +485,8 @@ class DataAppender:
             )
         if label == "MTL":  # format() drops blank-key rows; re-align by index
             return out.reindex(range(expected))
+        if label == "PI Builder":
+            out = self.formatter.normalize_pi_builder_config_strings(out)
         if len(out) != expected:
             raise AppendStopped(
                 f"Formatting the {label} data changed the row count "

@@ -219,6 +219,54 @@ class Formatting:
             )
             return df
 
+    def _collect_na_rows(self, df: pd.DataFrame, index_keys: list[str]) -> None:
+        """
+        Collect rows that do not have proper keys assigned. Most likely picked up from
+        bad PI Builder exports or misaligned MTL Tables.
+        """
+        self.journal.info("Collecting and reporting possible empty rows.")
+        _df = df.copy()
+
+        if not index_keys:
+            raise ValueError("Index keys not found!")
+
+        missing_keys = [key for key in index_keys if key not in _df.columns]
+
+        if missing_keys:
+            raise ValueError(
+                f"Cannot check for missing keys, columns not found:{missing_keys}"
+            )
+
+        key_values = _df.loc[:, index_keys]
+
+        null_flags = key_values.isna()
+
+        blank_flags = key_values.apply(
+            lambda column: column.astype("string").str.strip().eq("").fillna(False)
+        )
+
+        missing_flags = null_flags | blank_flags
+
+        missing_row_mask = missing_flags.all(axis=1)
+
+        collected = _df.loc[missing_row_mask].copy()
+
+        if collected.empty:
+            self.journal.info("No rows with missing keys found.")
+            return
+
+        self.reporter.artifacts.save_csv(
+            "collected_na_rows",
+            collected,
+            "Rows that did not have proper keys assigned and were dropped from the data.",
+        )
+
+        self.journal.warning(
+            f"Found {len(collected):,} row(s) with all key fields missing."
+        )
+
+        return
+
     def _drop_na_rows(self, df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
         """
         Drop rows that do not have proper keys assigned. Most likely picked up from
@@ -283,6 +331,44 @@ class Formatting:
             self.journal.error(f"Could not format datetime columns:\n {e}")
             self.debug.debug("Could not format datetime columns:\n %s", e)
             return pd.DataFrame()
+
+    def normalize_pi_builder_config_strings(self, df: pd.DataFrame) -> pd.DataFrame:
+        """
+        Normalizer that removes leading ```'``` character artifacts from
+        known configuration string columsn that may be represented with
+        the excel text prefix metadata from the pi builder csv.
+        """
+        _df = df.copy()
+        try:
+            self.debug.debug("Attempting to normalize pi builder config strings.")
+            self.debug.debug(f"Columns in _df.columns: {_df.columns}")
+            for column in self.metadata.config_string_columns:
+                self.debug.debug(f"for {column} in self.metadata.config_string_columns")
+                if column not in _df.columns:
+                    self.debug.debug(f"{column} not in _df.columns")
+                    continue
+
+                def normalize(value: object) -> object:
+
+                    if pd.isna(value):
+                        return value
+
+                    if isinstance(value, str) and value.startswith("'"):
+                        return value[1:]  # only removed the excel text metadata prefix
+
+                    return value
+
+                _df[column] = _df[column].map(normalize)
+                self.debug.debug(f"Normalized {column}")
+
+            return _df
+
+        except Exception as e:
+            msg = "Could not normalize configuration string columns."
+            self.journal.error(msg)
+            self.debug.error(msg + ":%s", e, error=e)
+
+            return df
 
     def _conform_numeric_columns(self, df: pd.DataFrame) -> pd.DataFrame:
         """
@@ -483,6 +569,7 @@ class Formatting:
             df = self._normalize_key_columns(df, index_keys)
 
             # Remove blank rows if they exist
+            self._collect_na_rows(df, index_keys)
             df = self._drop_na_rows(df, index_keys)
 
             # Format datetimes to a merck standard string

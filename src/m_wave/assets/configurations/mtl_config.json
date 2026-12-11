@@ -467,6 +467,9 @@
       "ptsecurity",
       "securitystring"
     ],
+    "configuration_string_columns": [
+      "AttributeConfigString"
+    ],
     "datetime_columns": [
       "VersionEffectiveDate",
       "VersionObsoleteDate",

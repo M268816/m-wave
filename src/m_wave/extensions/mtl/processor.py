@@ -287,6 +287,7 @@ class MTLProcessor:
             mtl_df = self.formatter.format(mtl_df)
             self.journal.heading("Formatting the PI Builder data.")
             pib_df = self.formatter.format(pib_df)
+            pib_df = self.formatter.normalize_pi_builder_config_strings(pib_df)
 
             # Conform Columns
             self.journal.heading("Conforming columns.")

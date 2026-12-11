@@ -145,6 +145,7 @@ class Metadata:
             dataframe_formatting = configs["dataframe_formatting"]
             excluded_columns = dataframe_formatting["exclude_columns"]
             security_string_columns = dataframe_formatting["security_string_columns"]
+            config_string_columns = dataframe_formatting["configuration_string_columns"]
             datetime_columns = dataframe_formatting["datetime_columns"]
             numeric_columns = dataframe_formatting["numeric_columns"]
             classic_gxp_columns = dataframe_formatting["classic_gxp_columns"]
@@ -183,6 +184,7 @@ class Metadata:
         self.dataframe_formatting: dict[str, Any] = dataframe_formatting
         self.excluded_columns: list[str] = excluded_columns
         self.security_string_columns: list[str] = security_string_columns
+        self.config_string_columns: list[str] = config_string_columns
         self.datetime_columns: list[str] = datetime_columns
         self.numeric_columns: list[str] = numeric_columns
         self.classic_gxp_columns: list[str] = classic_gxp_columns
