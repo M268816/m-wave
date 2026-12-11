@@ -28,10 +28,11 @@ from typing import Any
 from m_wave.core.reporting.pdf_builder import PDFReportTemplate
 from m_wave.core.reporting.pdf_utils import PDFReportStatus
 from m_wave.core.reporting.reporter import Reporter
-
-# local extension
 from m_wave.extensions.mtl.format.formatting import Formatting
 from m_wave.extensions.mtl.format.sorting import Sorting
+
+# local extension
+from m_wave.extensions.mtl.function.append import DataAppender
 from m_wave.extensions.mtl.function.compare import Comparisons
 from m_wave.extensions.mtl.function.extract import DataExtractor
 from m_wave.extensions.mtl.pdf_template import (
@@ -78,6 +79,13 @@ class MTLProcessor:
         self.extractor = DataExtractor(self.reporter, self.metadata)
         self.formatter = Formatting(self.reporter, self.metadata)
         self.sorter = Sorting(self.reporter, self.metadata)
+        self.appender = DataAppender(
+            self.reporter,
+            self.metadata,
+            self.extractor,
+            self.formatter,
+            self.sorter,
+        )
 
     def _build_download_pdf(
         self,
@@ -397,6 +405,13 @@ class MTLProcessor:
                 status=PDFReportStatus.ERRORED,
                 issues=comparison_issues,
             )
+
+    def run_append(self, request: ProcessorRequest) -> PDFReportTemplate:
+        """
+        Update + insert the full PI Builder CSV into a verified COPY of the MTL.
+        Never filters, never writes to the original file. See function/append.py
+        """
+        return self.appender.run(request)
 
     def _read_csv(self, path: Path) -> list[list[str]]:
         with open(path, newline="", encoding="utf-8-sig") as file:

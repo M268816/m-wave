@@ -3,6 +3,11 @@
 # Author: Raymond Comeau, MilliporeSigma Data Systems Technician, Jaffrey NH
 # This tool was created with the help of AI.
 
+# CHANGES (append fix):
+#   * start_process: removed the "APPEND is currently disabled" block.
+#   * _worker_thread: removed the stray `return` that skipped finish_report,
+#     so every run (including Append) now writes its PDF and journal footer.
+
 # stdlib
 from threading import Thread
 
@@ -77,7 +82,6 @@ class MTLController(WavePackController):
         """
         Toggle the process button and progress bar states between running/disabled
         and stopped/normal.
-
         ``stop``: Boolean (Default: False)
         """
         if stop:
@@ -108,10 +112,6 @@ class MTLController(WavePackController):
 
         self.display_journal_to(ui.text_box)
 
-        if request.process_type == ProcessorTypeOption.APPEND:
-            self.notify.info("This process type is currently disabled.")
-            return
-
         self._ui_refs = ui
         self._ui_updating = True
         self._toggle_progress_ui(ui)
@@ -122,6 +122,7 @@ class MTLController(WavePackController):
             name="MTLProcessor",
             daemon=True,
         )
+
         try:
             self.process_thread.start()
         except Exception:
@@ -134,16 +135,21 @@ class MTLController(WavePackController):
     def _worker_thread(self, request: ProcessorRequest) -> None:
         """
         Worker thread for one completed process run.
-            start_process -> processor.run -> report.finish (or report.finish_with_error)
+        start_process -> processor.run -> report.finish (or report.finish_with_error)
         """
         reporter = self.reporter
+
         try:
-            report_name = str(
-                request.report_name
-                if request.report_name is not None
-                else "Unfiltered Report"
-            )
+            if request.process_type == ProcessorTypeOption.APPEND:
+                report_name = "Append"  # append never filters
+            else:
+                report_name = str(
+                    request.report_name
+                    if request.report_name is not None
+                    else "Unfiltered Report"
+                )
             report = reporter.start_report(report_name)
+
             if request.process_type == ProcessorTypeOption.DOWNLOAD:
                 pdf_template = self.processor.download_mtl(request)
             elif request.process_type == ProcessorTypeOption.COMPARE:
@@ -151,26 +157,26 @@ class MTLController(WavePackController):
             elif request.process_type == ProcessorTypeOption.APPEND:
                 pdf_template = self.processor.run_append(request)
             else:
-                self.notify.info(
-                    "How... how did you get here? No processor type was found, "
-                    "but the app attempted to process something.\n"
-                    f"Process type: {request.process_type}"
-                )
                 raise TypeError(
-                    "Processor Type given not in ProcessorTypeOption or NONE."
+                    "Processor Type given not in ProcessorTypeOption: "
+                    f"{request.process_type}"
                 )
-                return
 
             reporter.finish_report(pdf_template)
             reporter.notifier.info(
                 f"Process finished: {pdf_template.status.label}\n"
                 f"Results saved to: {report.folder.name}"
             )
+
         except Exception as error:
             reporter.finish_report_with_error(error)
             self.notify.error(
                 f"The process stopped with an unexpected error:\n{error}\n\n"
                 "See journal.log in the report folder for more details."
             )
+            self.debug.error(
+                "The process stopped with an unexpexted error: %s", error, error=error
+            )
+
         finally:
             self.register_to_ui(UICall(self._finish_process_ui))
