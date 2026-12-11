@@ -11,7 +11,7 @@ from m_wave.core.gui_events import UIEvent
 @dataclass(frozen=True)
 class EventStatusExample(UIEvent):
     """
-    Processor event to sumulate ui changes for strings.
+    Processor event to simulate ui changes for strings.
     Updates the UI Status String
     """
 

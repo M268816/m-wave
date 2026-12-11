@@ -4,6 +4,7 @@
 # This tool was created with the help of AI.
 
 # stdlib
+from collections.abc import Callable
 from threading import Thread
 
 # third party
@@ -41,7 +42,9 @@ class WavePackController:
         self.ui_dispatcher = dispatcher
         self.ui_updating: bool = False
 
-        self.reporter = Reporter(app)
+        self.reporter = Reporter(
+            app, notification_scheduler=self._schedule_notification
+        )
         self.process_thread: Thread | None = None
 
     @property
@@ -55,6 +58,12 @@ class WavePackController:
         Returns True if this frame has properly set up the ui event handler.
         """
         return type(self).handle_ui_event is not WavePackController.handle_ui_event
+
+    def _schedule_notification(self, callback: Callable[[], None]) -> bool:
+        """
+        Queue a notification callback to run on the main thread.
+        """
+        return self.register_to_ui(UICall(callback=callback))
 
     def handle_ui_event(self, event: UIEvent) -> None:
         """

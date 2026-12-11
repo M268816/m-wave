@@ -9,7 +9,7 @@ Base processor for WavePacks.
 The Processor has no Tk widget references. Modules can emit plain UIEvent data
 through an injected callback; the controller decides how to handle eace event.
 
-Note: Notificaiton calls through reporter.notifier ui call events still remain a
+Note: Notification calls through reporter.notifier ui call events still remain a
 concern.
 
     reporter.journal    what a technical reviewer needs to follow the run

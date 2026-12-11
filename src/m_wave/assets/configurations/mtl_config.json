@@ -251,8 +251,8 @@
         "PI_DataEntry": "A(r,rd)",
         "PI_View": "A(r,rd)",
         "PI_USJA_DataEntry": "A(r,rd)",
-        "PI_USJA_Interfaces": "A(r,rd)",
-        "PI_USJA_Engineers": "A(r,rd)",
+        "PI_USJA_Interfaces": "A(r,w,rd,wd)",
+        "PI_USJA_Engineers": "A(r,w,rd,wd,an)",
         "PI_USJA_View": "A(r,rd)",
         "Administrators": "A(r,w,rd,wd,d,a,an)",
         "Asset Analytics": "A(r,w,rd,wd,an)",
@@ -460,7 +460,7 @@
       "versioneffectivedate",
       "timeruledefinedbytemplate",
       "description",
-      "categories",
+      "categories"
     ],
     "security_string_columns": [
       "datasecurity",

@@ -229,6 +229,19 @@ class App(tkb.Window):
         """
         Warn the user if a WavePack session is active before closing.
         """
+        frame = self.active_app
+        controller = frame.controller if frame is not None else None
+
+        if controller is not None and (controller.is_running or controller.ui_updating):
+            Messagebox.show_warning(
+                title="Process Still Running",
+                message=(
+                    "A WavePack is still processing or finishing its UI updates.\n\n"
+                    "Please wait for the run to finish before closing the application."
+                ),
+            )
+            return
+
         if self.active_app is not None:
             confirmed = Messagebox.yesno(
                 title="Confirm Exit.",

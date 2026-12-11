@@ -84,10 +84,11 @@ class DataExtractor:
                         "default download directory instead."
                     )
                     self.journal.error(e_text)
-                    self.debug.debug(
+                    self.debug.error(
                         "Exception caught wile attempting to detect "
                         "a custom download directory: %s",
                         e,
+                        error=e,
                     )
 
         self.journal.info("No custom download directory found. Using defaults.")
@@ -348,9 +349,21 @@ class DataExtractor:
             return dataframe
         finally:
             if workbook is not None:
-                workbook.close()
+                try:
+                    workbook.close()
+                    self.journal.info("Workbook closed successfully.")
+                except Exception as e:
+                    msg = "Could not close the workbook gracefully."
+                    self.journal.error(msg)
+                    self.debug.error(msg + ":%s", e, error=e)
             if excel is not None:
-                excel.quit()
+                try:
+                    excel.quit()
+                    self.journal.info("Excell closed successfully.")
+                except Exception as e:
+                    msg = "Could not close Excell gracefully."
+                    self.journal.error(msg)
+                    self.debug.error(msg + ":%s", e, error=e)
 
     def extract_pib_csv(
         self,

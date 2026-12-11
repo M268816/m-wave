@@ -52,7 +52,7 @@ from m_wave.core.paths import PATHS
 from m_wave.core.reporting.artifacts import Artifacts
 from m_wave.core.reporting.debug_log import DebugLog
 from m_wave.core.reporting.journal import Journal
-from m_wave.core.reporting.notifier import Notifier
+from m_wave.core.reporting.notifier import NotificationScheduler, Notifier
 from m_wave.core.reporting.pdf_builder import PDFReportTemplate
 from m_wave.core.reporting.pdf_report import ErrorPdfTemplate, PdfReport
 from m_wave.core.reporting.pdf_utils import PDFReportStatus
@@ -109,13 +109,16 @@ class ReportRequest:
 
 class Reporter:
     def __init__(
-        self, window: tkb.Window | None, logo_path: Path | None = None
+        self,
+        window: tkb.Window | None,
+        logo_path: Path | None = None,
+        notification_scheduler: NotificationScheduler | None = None,
     ) -> None:
         self.debug = DebugLog()
         self.journal = Journal()
         self.artifacts = Artifacts(self.journal)
         self.pdf = PdfReport(logo_path=logo_path)
-        self.notifier = Notifier(window, self.journal)
+        self.notifier = Notifier(window, self.journal, notification_scheduler)
 
         self.report: ReportRequest | None = None
         self._report_duration = 0.0  # for the run duration
