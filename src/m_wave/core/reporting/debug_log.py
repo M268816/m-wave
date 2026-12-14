@@ -42,7 +42,7 @@ from datetime import datetime
 from pathlib import Path
 
 # local
-from m_wave.core.paths import PATHS
+from m_wave.core.config.paths import PATHS
 from m_wave.core.utils import DATETIME_FORMAT
 
 LOG_FORMAT = (

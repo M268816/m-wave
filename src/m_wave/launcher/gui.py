@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from m_wave.core.gui import App
+    from m_wave.core.ui.gui import App
 
 # stdlib
 from tkinter import font
@@ -28,7 +28,7 @@ from m_wave.core.utils import (
 )
 
 # local
-from m_wave.core.wavepacks.gui_frame import WavePackGUI
+from m_wave.core.wavepack.gui_frame import WavePackGUI
 
 
 class LauncherGUI(WavePackGUI):

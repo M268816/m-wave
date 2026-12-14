@@ -15,7 +15,7 @@ class Main:
     """
 
     def __init__(self):
-        from m_wave.core.gui import App
+        from m_wave.core.ui.gui import App
 
         self.app: App = App()
         DebugLog.catch_tk_errors(self.app)

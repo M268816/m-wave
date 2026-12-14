@@ -1,210 +1,234 @@
-<p align="center">
-  <img src="src/m_wave/assets/images/logo.png" alt="M-WAVE logo" width="140" />
-</p>
+# M-WAVE
 
-<h1 align="center">M-WAVE</h1>
-<p align="center"><strong>Workbook Automation &amp; Verification Engine</strong></p>
+**Workbook Automation & Verification Engine** · v1.4.6 · Windows · Python 3.11+
 
-<p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.4.5-green" />
-  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-blue" />
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows-lightgrey" />
-  <a href="https://gitlab-ce.merckgroup.com/jaffreydatasystems/m-wave/-/issues">
-    <img alt="Issues" src="https://img.shields.io/badge/issues-GitLab-orange" />
-  </a>
-</p>
+M-WAVE is a Windows desktop app that checks and updates **Master Tag List / Master Data Context (MTL/CMD) Excel workbooks** against **PI Builder CSV exports**. Every run produces a review package: a PDF summary for non-technical reviewers, a technical journal, and CSV artifacts that support every result.
+
+> **Validated scope:** Only the **MTL/CMD WavePack** is approved for official validation work. Other WavePacks, including Example and anything in `quarantine/`, are for development only. Do not use them for validation protocols.
 
 ---
 
-## Overview
+## Contents
 
-M-WAVE is a lightweight desktop application that validates and updates **Master Data Context Excel Workbooks** using **CSV inputs**.
-
-It supports two main workflows:
-
-- **Compare** — compare CSV data against a Master Context Excel Table and report the differences.
-- **Append (Upsert)** — insert new records and update existing records within a Master Data Context Table, then output an updated workbook copy.
-
-M-WAVE is intended to **increase data transfer accuracy** and **reduce validation time**.
-
----
-
-## What M-WAVE Works With
-
-### Inputs
-
-- **MTL/CMD workbook** — `.xlsx` / `.xlsm` containing named Excel tables
-- **PI Builder export** — `.csv`
-
-### Outputs
-
-M-WAVE creates and writes to files and folders next to the executable (or project root when running from source):
-
-- `generated/reports/`
-  - per-run report folders named `TIMESTAMP_(table_filter_processtype)/` containing:
-    - a run report log.
-    - formatting before and after snapshots of the input data
-    - wide table, and single one for one table comparison data
-    - (for appending) a copy of the MTL with updated and appended data.
-- `generated/mtl/` - user facing table configurations for the MTL process.
-- `generated/logs/` - general application error logs
-- `user_prefs/` - session persistant user preferences
-
-Common per-run CSV artifacts:
-
-| Workflow  | File                                                                        |
-| --------- | --------------------------------------------------------------------------- |
-| Append    | `mtl_dataframe_before.csv`, `input_dataframe.csv`, `mtl_dataframe_after.csv` |
-| Compare   | `rows_only_within_MTL.csv`, `rows_only_within_input.csv`, `*_comparison.csv`, `comparable_rows.csv`, `non_comparable_rows.csv` |
+1. [What it does](#what-it-does)
+2. [Using M-WAVE](#using-m-wave)
+3. [Run outputs](#run-outputs)
+4. [Where files live](#where-files-live)
+5. [Configuration](#configuration)
+6. [Architecture](#architecture)
+7. [Development setup](#development-setup)
+8. [Building the executable](#building-the-executable)
+9. [Adding a WavePack](#adding-a-wavepack)
+10. [Troubleshooting](#troubleshooting)
+11. [Known limitations and roadmap](#known-limitations-and-roadmap)
+12. [Contributing](#contributing)
 
 ---
 
-## Important Notes / Assumptions
+## What it does
 
-- **Close any MTL/CMD workbook before running M-WAVE.** M-WAVE automates Excel via `xlwings`.
-- For append workflows, **do not pre-populate a `Version` column** in the input CSV — M-WAVE manages this during column conformance.
-- **Do not change configurations or report options while a process is running.** M-WAVE will reject the change and restore the previous value.
-- **Do not close M-WAVE while a process is running.** A confirmation dialog will warn you - any in-progress work will be lost.
+| Operation | Purpose | Changes the original MTL? |
+|---|---|---|
+| **Compare** | Compares a PI Builder CSV with a named MTL/CMD table: shape, per-record values, and parsed security strings. Reports PASS / FAIL / ERRORED. | No |
+| **Append (upsert)** | Inserts new records and updates changed records from the CSV. Writes the result to a **copy** of the MTL in the report folder, then re-opens the copy and reads it back to prove the write. | **No.** The copy is the only output. |
+| **Import (download)** | Downloads the current effective MTL document from Mango and selects it for the session. | No |
+
+### Append rules
+
+These are the design rules in `extensions/mtl/function/append.py`:
+
+1. **No filters.** Append uses the whole table and the whole CSV. If you enter a filter, Append ignores it and logs a warning.
+2. **No silent drops.** Every CSV row lands in exactly one bucket: rejected, inserted, updated or unchanged. Every MTL row is kept. If the counts don't add up, nothing is written.
+3. **The MTL defines the schema.** Unknown CSV columns, missing key columns, duplicate keys or a missing `Version` column stop the run before anything is written.
+4. **Column-scoped updates.** Only columns that appear in the CSV are written. A blank CSV cell clears the MTL value, and every cleared value is listed in `cleared_values.csv`.
+5. **Version.** Inserted and changed records get the current MTL version + 1. Unchanged records keep their Version.
+6. **Full sort.** The finished table is sorted with the normal MTL sort rules.
+7. **Write to a copy, then prove it.** The run passes only if the read-back matches.
 
 ---
 
-## WavePacks
+## Using M-WAVE
 
-WavePacks are the modular units that make up M-WAVE. Each WavePack is a self-contained `WavePackFrame` subclass that bundles its own GUI (`gui.py`), controller (`controller.py`), and processing logic. WavePacks are registered with the application at startup in `App.init_wavepacks()`.
+> **Before you start:** close every MTL/CMD workbook in Excel. M-WAVE drives Excel through `xlwings`.
 
-Currently registered WavePacks:
+1. Start `M-WAVE.exe`. The **WavePack Launcher** opens.
+2. Pick **MTL/CMD Processor**. Your choice is locked for the session. To switch WavePacks, restart the app.
+3. Select the inputs:
+   - **MTL/CMD workbook** (`.xlsx`), or click **Import** to download the current effective MTL.
+   - **PI Builder export** (`.csv`, UTF-8 recommended).
+4. Choose the target **table**. The list comes from `mtl_config.json`.
+5. *(Compare only, optional)* Enter a **filter**.
+6. Pick **Compare** or **Append** and start the run.
+7. Review the run's report folder (see [Run outputs](#run-outputs)). The PDF opens the review and the journal and artifacts support it.
 
-| WavePack                      | Description                                                      |
-| ----------------------------- | ---------------------------------------------------------------- |
-| **Master Tag List Processor** | Full compare and append workflow against MTL/CMD Excel workbooks |
-| **Example Package**           | Placeholder frame for development and testing                    |
+### Rules while running
 
-To add a new WavePack, register its `WavePackFrame` subclass in `App.init_wavepacks()` inside `src/m_wave/core/gui.py`:
+- Don't change configuration or report options during a run. M-WAVE rejects the change and restores the previous value.
+- Don't close M-WAVE during a run. You'll be warned, and any work in progress is lost (see [Known limitations](#known-limitations-and-roadmap)).
+- Don't put a `Version` column in an Append CSV. M-WAVE manages Version itself.
 
-```python
-self.add_wavepack("My WavePack Name", MyWavePackFrame, "Short description.")
+### Menus
+
+| Menu | Item | Effect |
+|---|---|---|
+| File | Exit | Closes the app. Asks first if a session is active. |
+| Report Options | Report Timestamps / Message Types | Shows or hides timestamps and INFO/ERROR prefixes in the on-screen output. |
+| Themes | *(list)* | Changes the UI theme. The choice is saved to user preferences. |
+| Help | MTL/CMD Instructions | Shows the bundled instructions and opens reference links. |
+| Help | About | Shows version, copyright and author. |
+
+---
+
+## Run outputs
+
+Each run creates its own folder under `reports/`:
+
+```
+reports/
+  <TIMESTAMP>_<report name>/
+    summary.pdf        # non-technical summary: status, issues, differences
+    journal.log        # technical journal: every step, count and decision
+    artifacts/         # evidence files a technical reviewer can open
 ```
 
-The only official validated WavePack is for the **Master Tag List Processor**. Using other custom built WavePacks, or building your own and bundling them in your own version of the M-WAVE must not be used in official validation protocols. Any attempts to use unofficial WavePacks may lead to lost work or unwanted deviations and R.O.Es.
+| Part | Audience | Contents |
+|---|---|---|
+| `summary.pdf` | QA / non-technical reviewer | Run ID, user, start time, inputs, status (PASS / FAIL / ERRORED), issues, column and security difference summaries |
+| `journal.log` | Technical reviewer | Step-by-step record of the run, including formatting, conforming, filtering, sorting and per-record results (truncated after 256 records; see the CSVs for the full list) |
+| `artifacts/` | Technical reviewer | Before/after snapshots of each input, comparison CSVs, rows found on only one side, `cleared_values.csv` and the updated MTL copy (Append only) |
+
+> The report folder name is currently built from the table and filter. A naming scheme that doesn't depend on the filter is planned (see the roadmap).
 
 ---
 
-## How It Works (MTL Example)
+## Where files live
 
-1. Launch the M-WAVE executable - the **WavePack Launcher** is shown.
-2. Select a WavePack (e.g. **Master Tag List Processor**). You are locked into your WavePack for the session; and must restart to change.
-3. Select files:
-   - MTL/CMD workbook (`.xlsx` / `.xlsm`) - or use **Import** to download the latest MTL from the web
-   - PI Builder export (`.csv`)
-4. Choose a target **MTL/CMD table** from the dropdown (mappings come from `mtl_config.json`)
-5. Optionally enter a **Filter** string (applied to configured filter columns; some tables use key-based filtering)
-6. Select a process type:
-   - **Compare** - validate differences between selected files
-   - **Append** - upsert and generate an updated workbook copy
-7. Review the generated run report and CSVs in:
-   ```
-   generated/reports/TIMESTAMP_(table_filter_processtype)/
-   ```
+Paths are resolved by `core/paths.py` (`AppPaths`), so the same code works from source and from the packaged exe.
 
----
+| Kind | From source | Packaged `.exe` |
+|---|---|---|
+| Bundled, read-only (`assets/`: configs, images, instructions) | `src/m_wave/assets/` | PyInstaller extraction folder (`sys._MEIPASS`) |
+| Generated, writable (`reports/`, `logs/`, user preferences, user config) | `generated/` at the project root | Next to the `.exe` |
+| External extras (large files such as the MTL demo video) | `extras/` | `extras/` next to the `.exe`, shipped in the zip distribution |
 
-## Menu Bar
+Logs, reports and preferences never go into the temporary extraction folder.
 
-| Menu               | Item                    | Description                                                                             |
-| ------------------ | ----------------------- | --------------------------------------------------------------------------------------- |
-| **File**           | Exit                    | Close the application (prompts confirmation if a session is active)                     |
-| **Report Options** | Report Timestamps       | Toggle timestamps in the process output display                                         |
-| **Report Options** | Report Message Types    | Toggle message-type prefixes (INFO, ERROR, etc.) in the display                         |
-| **Themes**         | _(theme list)_          | Switch the UI theme at runtime; selection is persisted to `user_preferences.json`       |
-| **Help**           | MTL/CMD Instructions    | Push bundled instructions to the output display and open reference links in a browser   |
-| **Help**           | About                   | Display application version, copyright, and author information                          |
-
-> Configuration changes are blocked while a process is running.
+**Developer log:** `logs/<TIMESTAMP>_debug.log`, one file per launch. It contains every journal line, every pop-up and question, and uncaught exceptions from the main thread, worker threads and Tk callbacks, each with file, function and line number. **Attach this file to bug reports.**
 
 ---
 
 ## Configuration
 
-### MTL Configuration (`src/m_wave/assets/configurations/mtl_config.json`)
+### MTL config
 
-Defines MTL/CMD-specific settings:
+- **Bundled template:** `src/m_wave/assets/configurations/mtl_config.json`
+- **Working copy:** `<generated>/user_config/mtl-cmd_processor/configurations/mtl_config.json`
 
-- Compatible `mtl_version`
-- Worksheet → `table_id` → table `type` mappings
-- Whether a table supports compare/append (`can_compare`)
-- Per-table formatting rules:
-  - `index_keys` — composite keys used for uniqueness / row matching
-  - Filtering rules (string filtering vs key-based filtering)
-  - Optional object-type ordering
-  - Sort order and direction
-- Dataframe formatting rules:
-  - Known numeric columns
-  - "Classic GxP" columns that can be auto-added when missing
+The working copy is created from the template on first run. It defines:
 
-If you add new MTL/CMD worksheets or rename tables, update this file accordingly.
+- the compatible `mtl_version`
+- worksheet → `table_id` → table type mappings, and whether each table supports compare
+- per-table rules: `index_keys` (composite match keys), filter columns or key-based filtering, object-type ordering, sort order and direction
+- formatting rules: numeric columns, Classic GxP columns that are added when missing, and the canonical security-string order
 
-### User Preferences (`user_prefs/user_preferences.json`)
+> ⚠️ The working copy is **not refreshed on upgrade**. After installing a new version with config changes, delete the working copy so the new template is copied in. A fix is tracked as CR-034.
 
-Stores user-editable settings including the active UI theme and report display options (`use_timestamps`, `use_msg_types`). On first run, M-WAVE bootstraps a copy from the bundled default at `src/m_wave/assets/configurations/user_preferences.json`. Changes made via the **Report Options** and **Themes** menus are written back automatically.
+### User preferences
 
-If this file becomes corrupt or is deleted, M-WAVE regenerates it from the bundled default.
+`user_preferences.json` in the generated user-preferences folder stores the theme and the report display options (`use_timestamps`, `use_msg_types`). It is created from the bundled default, updated from the menus, and recreated if it's deleted or corrupt.
 
 ---
 
-## Reporting
+## Architecture
 
-All process output is routed through the `Reporting` class (`src/m_wave/core/reporting.py`). It writes to three destinations simultaneously:
-
-1. **Process output display** — live streaming into the `ScrolledText` widget via the Tk event loop.
-2. **Run log file** — a `.log` file written to `generated/reports/TIMESTAMP_(name)/` on `save_report()`.
-3. **Application error log** — a general `generated/logs/TIMESTAMP_general_error.log` capturing Python-level log records.
-
-### Output Formatting Helpers
-
-| Method                        | Visual style                                             |
-| ----------------------------- | -------------------------------------------------------- |
-| `title(msg)`                  | Heavy box (`+=+`) — major section start/end              |
-| `subtitle(msg)`               | Light box (`+-+`) — sub-section header                   |
-| `simple_title(msg)`           | Dashed inline header (`-- text --`)                      |
-| `highlight_error(msg)`        | Single-line error banner (`X=== msg ===X`)               |
-| `highlight_titled_error(msg)` | Boxed error with title and message (`X==+ TITLE +==X`)   |
-| `divider()`                   | Full-width `=` line                                      |
-| `separator()`                 | Full-width `-` line                                      |
-| `section()`                   | Half-width `-` line                                      |
-
-### Modal Dialogs
-
-Popup dialogs raised from background threads are routed through a **modal queue** and dispatched safely on the main thread, one at a time, FIFO. This prevents overlapping dialogs and Tk thread-safety issues.
-
----
-
-## Running from Source (Development)
-
-### Requirements
-
-- [`uv`](https://docs.astral.sh/uv/) — fast Python package/venv manager. Install via `scoop install uv`, `winget install astral-sh.uv`, or see the [uv install docs](https://docs.astral.sh/uv/getting-started/installation/).
-- Python **3.11+** — `uv` can locate an existing 3.11 install or download and manage its own automatically, so no manual system-wide Python install is strictly required.
-- Microsoft Excel installed (required for `xlwings` automation)
-- Windows
-
-> **Multiple Python installs on one machine?** (e.g. one via the official Windows installer, another via Scoop or another manager) Don't rely on whichever `python` happens to resolve first on `PATH` — that ordering can change between sessions and silently produce a `.venv` built against the wrong interpreter. Every command below pins the interpreter explicitly (`uv venv --python 3.11` and `--python .venv\Scripts\python.exe`), so the result is the same no matter what else is installed or how `PATH` is ordered.
-
-### Quick Start
-
-Use the included `setup.bat` to create the virtual environment and install dependencies, then `run.bat` to launch:
-
-```bat
-setup.bat
-run.bat
+```mermaid
+flowchart TD
+    main["__main__.py<br/>DebugLog.setup, App"] --> app["core/gui.py App<br/>window, menus, WavePack registry"]
+    app --> launcher["launcher/gui.py<br/>WavePack selection"]
+    app --> wpgui["extensions/mtl/gui.py<br/>MTL WavePack GUI"]
+    wpgui --> ctrl["extensions/mtl/controller.py<br/>MTLController: worker thread, UI state"]
+    ctrl --> proc["extensions/mtl/processor.py<br/>MTLProcessor: runs the workflow"]
+    proc --> ops["function/: extract, compare, append, security<br/>format/: formatting, sorting"]
+    ctrl --> rep["core/reporting/reporter.py<br/>Reporter"]
+    proc --> rep
+    rep --> parts["DebugLog · Journal · Artifacts · PdfReport · Notifier"]
+    ctrl -. "UICall via gui_dispatcher" .-> app
 ```
 
-`setup.bat` uses `uv` to:
+**Key ideas**
 
-1. Create `.venv` pinned to Python 3.11 — `uv venv --python 3.11 .venv` — regardless of what plain `python` resolves to on `PATH`.
-2. Install everything in `requirements.txt` into that venv.
-3. Install the `m_wave` package itself in editable mode (`-e .`).
+- **WavePacks are plug-ins.** Each one has a GUI frame (`core/wavepacks/gui_frame.py`), a controller (`core/wavepacks/controller.py`) and its own processing code.
+- **Runs happen on a worker thread.** The controller starts the run. All UI updates go back to the Tk main thread through `core/gui_dispatcher.py`, and pop-ups go through a FIFO modal queue so dialogs never overlap.
+- **One `Reporter` per WavePack.** It starts and finishes each run and owns its five parts:
 
-### Manual Setup
+  | Part | Role |
+  |---|---|
+  | `debug` (DebugLog) | Developer detail |
+  | `journal` (Journal) | Technical record of the run |
+  | `artifacts` (Artifacts) | Evidence files |
+  | `pdf` (PdfReport) | Non-technical summary |
+  | `notifier` (Notifier) | Pop-ups and questions for the user |
+  | `report` (ReportRequest) | Name, ID, folder and start time of the run |
+
+  ```python
+  reporter.start_report("Example Comparison")
+  try:
+      pdf_template = processor.run(request)   # writes journal and artifacts
+      reporter.finish_report(pdf_template)    # saves the PDF, closes the journal
+  except Exception as error:
+      reporter.finish_report_with_error(error)  # ERRORED PDF; traceback goes to DebugLog
+  ```
+
+### Source layout
+
+```
+m-wave/
+├── pyproject.toml            # metadata, dependencies, dev group
+├── requirements.txt          # legacy install list (being replaced by uv.lock)
+├── wave.spec                 # PyInstaller spec
+├── setup/                    # setup.bat / run.bat (plus .sh variants)
+├── security_checks/          # security_check.bat (bandit, pip-audit, gitleaks)
+├── quarantine/               # parked, unsupported WavePacks (not built)
+└── src/m_wave/
+    ├── __main__.py           # entry point
+    ├── assets/               # configurations/, images/, instruction_files/
+    ├── core/
+    │   ├── gui.py            # App: root window, menus, WavePack registry
+    │   ├── context.py        # AppContext: shared runtime state
+    │   ├── gui_dispatcher.py # worker → main-thread UI calls
+    │   ├── gui_events.py
+    │   ├── paths.py          # AppPaths (PyInstaller-aware)
+    │   ├── utils.py          # fonts, layout, JSON config I/O, date formats
+    │   ├── reporting/        # reporter, debug_log, journal, artifacts, notifier, pdf_*
+    │   └── wavepacks/        # base controller, gui_frame, processor
+    ├── launcher/gui.py       # WavePack launcher screen
+    └── extensions/
+        ├── mtl/
+        │   ├── gui.py, controller.py, processor.py, pdf_template.py
+        │   ├── function/     # extract (incl. download), compare, append, security
+        │   ├── format/       # formatting, sorting
+        │   └── utils/        # metadata, paths, utils
+        └── example/          # development example only
+```
+
+> `extensions/mtl/process.py` is legacy code from before the reporting refactor and is scheduled for deletion (CR-008).
+
+---
+
+## Development setup
+
+**Requirements:** Windows, Microsoft Excel, [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv` or `scoop install uv`). uv provides Python 3.11 if it isn't already installed.
+
+### Quick start
+
+```bat
+setup\setup.bat
+setup\run.bat
+```
+
+### Manual setup
+
+Every command pins the interpreter, so it doesn't matter which `python` comes first on `PATH`:
 
 ```bat
 uv venv --python 3.11 .venv
@@ -212,31 +236,29 @@ uv pip install -r requirements.txt --python .venv\Scripts\python.exe
 uv pip install -e . --python .venv\Scripts\python.exe
 ```
 
-Or, with the venv activated, drop the `--python` flag:
+Run it with:
 
 ```bat
-.venv\Scripts\activate
-uv pip install -r requirements.txt
-uv pip install -e .
+.venv\Scripts\python -m m_wave
 ```
 
-> **Note on `requirements.txt`:** `gitleaks` (the secret scanner) is intentionally **not** listed there — it's a standalone Go binary, not a Python package, so pip/uv cannot install it that way. Install it separately, e.g. `scoop install gitleaks`.
+or, from the activated venv, `m-wave`.
 
-### Run
+### Security checks
 
 ```bat
-python -m m_wave
+security_checks\security_check.bat
 ```
 
-or, after `pip install -e .`:
+This runs `bandit`, `pip-audit` and `gitleaks`. `gitleaks` is a standalone Go binary, not a Python package. Install it with `scoop install gitleaks` and **never** add it to `requirements.txt`.
 
-```bat
-m-wave
-```
+### Tests
+
+There is no test suite yet. Characterisation tests for compare, append and formatting are the next tooling step (CR-014). `pytest` and `pytest-cov` are already in the `dev` dependency group.
 
 ---
 
-## Building a Standalone Executable (PyInstaller)
+## Building the executable
 
 ```bat
 .venv\Scripts\activate
@@ -244,116 +266,71 @@ uv pip install pyinstaller
 pyinstaller wave.spec
 ```
 
-Build artifacts will be placed under `dist/`.
+The output goes to `dist/`. Ship large extras such as the demo video in `extras/` beside the exe, not inside the one-file build, because bundling them slows startup.
 
-### PyInstaller Path Resolution
+**Release checklist**
 
-M-WAVE uses a PyInstaller-aware path module (`src/m_wave/core/paths.py`) that resolves resource and data directories correctly in both environments:
+- [ ] Version bumped in `pyproject.toml` **and** `core/context.py` (both currently hard-code it; see CR-022)
+- [ ] `wave.spec` hidden imports match the current module names (CR-029)
+- [ ] Bundled `mtl_config.json` reviewed; users told to reset their working copy if it changed
+- [ ] Security checks pass
+- [ ] Exe smoke-tested: one Compare and one Append on known inputs
 
-| Environment         | Resource path (assets, bundled configs)  | Data path (logs, reports, user prefs)   |
-| ------------------- | ---------------------------------------- | --------------------------------------- |
-| Running from source | `src/m_wave/` (package root)             | `m-wave/generated/` (project root)      |
-| Compiled `.exe`     | `sys._MEIPASS` temp extraction folder    | Directory containing the `.exe`         |
+---
 
-Logs, reports, and user preferences always appear **next to the executable**, never inside the temp extraction folder.
+## Adding a WavePack
+
+1. Create `src/m_wave/extensions/<name>/` with `gui.py` (subclass of `WavePackGUI`) and `controller.py` (subclass of `WavePackController`).
+2. Use the controller's `Reporter` for **all** output. Processing code must never import `tkinter` or `ttkbootstrap`; user prompts go through `reporter.notifier`.
+3. Register it in `core/gui.py`:
+
+   ```python
+   self.add_wavepack("My WavePack", MyWavePackGUI, "Short description.")
+   ```
+
+4. Mark it as development-only unless it has been validated.
 
 ---
 
 ## Troubleshooting
 
-### `TclError: is not a valid theme`
+| Symptom | Fix |
+|---|---|
+| `Configuration not found. Cannot run application.` | Check that `assets/configurations/mtl_config.json` exists and is valid JSON. For an exe, check that `wave.spec` bundles `assets/`. Delete the working copy to regenerate it. |
+| Results look wrong after an upgrade | The old working `mtl_config.json` is still in use. Delete it and restart. |
+| `TclError: ... is not a valid theme` | Delete `user_preferences.json` and restart. |
+| Excel errors, hangs or locked files | Close all MTL workbooks and check Task Manager for leftover `EXCEL.EXE` processes. |
+| CSV encoding errors | M-WAVE tries a fallback encoding and may write a `*_fixed.csv`. Otherwise re-save the file as **CSV UTF-8** from Excel. |
+| Import picks the wrong file | Import takes the newest `.xlsx` in Downloads. Clear old MTL downloads first (CR-039). |
+| `.venv` built against the wrong Python (`cp311` vs `cp314` wheels) | Delete `.venv` and recreate it with `uv venv --python 3.11 .venv`. |
+| `pip` can't find `gitleaks` | Remove it from `requirements.txt` and install it with Scoop. |
 
-Your saved `user_preferences.json` contains a legacy ttkbootstrap 1.x theme name. Delete `user_prefs/user_preferences.json` and restart — M-WAVE will regenerate it with the default theme. Then select a theme from the **Themes** menu.
-
-### `Configuration not found. Cannot run application.`
-
-- Ensure `src/m_wave/assets/configurations/mtl_config.json` is present.
-- Verify the JSON file has no syntax errors.
-- If running a built executable, confirm your PyInstaller spec includes the `assets/` directory.
-
-### Excel Automation Issues
-
-- Close any open MTL/CMD workbooks before running.
-- Confirm Excel is installed and opens normally.
-
-### CSV Encoding Issues
-
-M-WAVE attempts fallback encoding conversion of non-UTF-8 files and may emit a `*_fixed.csv` in the run report folder. If this fails, re-save the CSV as **UTF-8 encoded CSV** from Excel.
-
-### `pip install` fails with "Could not find a version that satisfies the requirement gitleaks"
-
-`gitleaks` is a Go binary (secret scanner), not a PyPI package, and must never appear in `requirements.txt`. Remove it from that file and install it via `scoop install gitleaks` instead.
-
-### `.venv` built against the wrong Python version / mismatched wheels (e.g. `cp311` vs `cp314`)
-
-This happens when `python -m venv .venv` picks up whichever Python resolves first on `PATH`, which can change if you have more than one Python install (e.g. one via the Windows installer, one via Scoop). Delete `.venv` and recreate it with `uv venv --python 3.11 .venv` to pin the interpreter explicitly, then reinstall with `uv pip install ... --python .venv\Scripts\python.exe`.
+When reporting a bug, include the `logs/*_debug.log` from the session and the run's report folder.
 
 ---
 
-## Project Structure
+## Known limitations and roadmap
 
-```
-m-wave/
-├── pyproject.toml                     # Project metadata and dependency declarations
-├── requirements.txt                   # Dev/tooling dependencies (pytest, pyinstaller, etc.)
-├── wave.spec                          # PyInstaller build spec
-├── generated/                         # Runtime-generated output (gitignored)
-│   ├── logs/
-│   │   └── <timestamp>_general_error.log
-│   └── reports/
-│       └── <timestamp>_(<table>_<filter>_<processtype>)/
-│           ├── <name>.log
-│           └── *.csv
-├── user_prefs/                        # Runtime-generated user-editable preferences (gitignored)
-│   └── user_preferences.json
-├── security_checks                    # Runs the security checking tools automatically.
-│   └── security_checks.bat
-├── setup                              # Project auto setup and activation.
-│   ├── setup.bat
-│   ├── setup.sh
-│   ├── run.bat
-│   └── run.sh
-└── src/
-    └── m_wave/
-        ├── __main__.py                # Entry point — configures logging, launches App
-        ├── assets/
-        │   ├── configurations/
-        │   │   ├── mtl_config.json    # MTL/CMD configuration (bundled with executable)
-        │   │   └── user_preferences.json  # Default preferences template
-        │   ├── images/
-        │   │   ├── logo.ico           # Application icon
-        │   │   └── logo.png           # Application png
-        │   └── instruction_files/
-        │       └── *.txt              # Help text shown via the Help menu
-        ├── core/                      # Application-level shared modules
-        │   ├── gui.py                 # App (root window), WavePack registration
-        │   ├── launcher.py            # LauncherFrame — WavePack selection screen
-        │   ├── wavepack_frame.py      # WavePackFrame — base class for all WavePacks
-        │   ├── wavepack_controller.py # WavePackController — base controller
-        │   ├── context.py             # AppContext — shared runtime state
-        │   ├── reporting.py           # Reporting — log/display/modal output routing
-        │   ├── paths.py               # AppPaths — PyInstaller-aware path resolution
-        │   └── utils.py               # Font/layout constants and shared utilities
-        └── wave_packs/
-            ├── mtl/                   # Master Tag List WavePack
-            │   ├── gui.py             # MTLFrame — MTL WavePack GUI
-            │   ├── controller.py      # MTLController, MTLRequest, MTLUi, MTLProcessorType
-            │   ├── process.py         # Process — orchestrates compare and append workflows
-            │   ├── extraction.py      # DataExtractor — reads MTL tables and input CSVs
-            │   ├── formatter.py       # DataFormatter — normalisation, conforming, filtering
-            │   ├── comparisons.py     # DataComparator — shape and row-level diff reporting
-            │   ├── appender.py        # DataAppender — upsert logic and workbook export
-            │   ├── metadata.py        # Metadata, TableType, table formatting rules
-            │   └── paths.py           # MTL-specific path constants
-            └── example/               # Example WavePack (development example)
-                ├── controller.py
-                ├── gui.py
-                ├── paths.py
-                └── process.py
-```
+Work on the `refactor/cleanup` branch is tracked in **`Cleanup_Refactor.md`** (IDs `CR-xxx` / `PW-xx`). The items users are most likely to notice:
+
+- Append's `Version` source can be out of date (CR-033), and the working config isn't refreshed on upgrade (CR-034).
+- Some ERRORED reports don't give a reason (CR-005, CR-035).
+- Closing during a run isn't handled cleanly yet, and Excel can be left running (CR-006, PW-09).
+- The file picker accepts only `.xlsx` (CR-041).
+
+**Planned:** report names in the form `[TIMESTAMP][APPEND|COMPARE]_<custom name or filter>`, a reviewer sign-off block in the PDF (*Reviewed By / Review Date*), run provenance in the PDF (app version, config hash, input checksums), PI Web API as an input source, a lightweight version checker, a PySide6 GUI with a new launcher and WavePack layout, and a package restructure (`extensions/` → `wavepacks/`, `function/` → `operations/`).
 
 ---
 
-## License
+## Contributing
 
-Internal use only. See [LICENSE](./LICENSE).
+- Branch from `dev`. Name branches `refactor/*`, `feature/*` or `fix/*`.
+- Keep changes to the PDF, report naming and the compare/append logic in **separate, reviewable PRs**. These outputs back validation records.
+- Log with lazy `%s` arguments, not f-strings: `debug.info("Loaded %s rows", n)`.
+- Run the security checks before you push.
+- Update this README in the same PR as any change to structure, outputs or configuration.
+
+---
+
+**Author / maintainer:** Raymond Comeau, MilliporeSigma Data Systems, Jaffrey NH
+© 2026 Merck KGaA, Darmstadt, Germany and/or its affiliates. Internal use only. See [LICENSE](./LICENSE). Built with the help of AI.

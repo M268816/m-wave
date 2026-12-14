@@ -14,7 +14,7 @@ from tkinter import font
 import ttkbootstrap as tkb
 
 # local
-from m_wave.core.paths import PATHS
+from m_wave.core.config.paths import PATHS
 
 # SIMPLE CONSTANTS
 H1 = ("Verdana", 20, font.BOLD)

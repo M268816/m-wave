@@ -47,15 +47,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 # local
-from m_wave.core.context import USER
-from m_wave.core.paths import PATHS
+from m_wave.core.config.context import USER
+from m_wave.core.config.paths import PATHS
 from m_wave.core.reporting.artifacts import Artifacts
 from m_wave.core.reporting.debug_log import DebugLog
 from m_wave.core.reporting.journal import Journal
 from m_wave.core.reporting.notifier import NotificationScheduler, Notifier
-from m_wave.core.reporting.pdf_builder import PDFReportTemplate
-from m_wave.core.reporting.pdf_report import ErrorPdfTemplate, PdfReport
-from m_wave.core.reporting.pdf_utils import PDFReportStatus
+from m_wave.core.reporting.pdf.builder import PDFReportTemplate
+from m_wave.core.reporting.pdf.report import ErrorPdfTemplate, PdfReport
+from m_wave.core.reporting.pdf.utils import PDFReportStatus
 from m_wave.core.utils import DATETIME_FORMAT, DATETIME_FORMAT_MERCK
 
 if TYPE_CHECKING:
