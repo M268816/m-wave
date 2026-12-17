@@ -14,8 +14,8 @@ from ttkbootstrap.dialogs import Messagebox
 
 # local
 from m_wave.core.config.context import AppContext
-from m_wave.core.ui.dispatcher import GUIUpdateDispatcher
 from m_wave.core.config.paths import PATHS
+from m_wave.core.ui.dispatcher import GUIUpdateDispatcher
 from m_wave.core.utils import (
     FONT_SMALL,
     PAD,
@@ -26,12 +26,8 @@ from m_wave.core.utils import (
     set_config_value,
 )
 from m_wave.core.wavepack.gui_frame import WavePackGUI
-from m_wave.wavepacks.example.gui import ExampleFrame
-from m_wave.wavepacks.mtl.gui import MTLFrame
 from m_wave.launcher.gui import LauncherGUI
-
-# from m_wave.wave_packs.mtl.gui import MTLFrame
-# from m_wave.wave_packs.tag_doc_gen.gui import TDGFrame
+from m_wave.wavepacks.mtl.gui import MTLFrame
 
 THEMES = (
     # Light themes
@@ -68,6 +64,8 @@ THEMES = (
     "sandstone-dark",
 )
 
+DEFAULT_THEME = ("bootstrap-light",)
+
 
 class App(tkb.Window):
     """
@@ -100,7 +98,7 @@ class App(tkb.Window):
 
         self.build_menu()
 
-        saved_theme = self.context.user_preferences.get("theme", "bootstrap-light")
+        saved_theme = self.context.user_preferences.get("theme", DEFAULT_THEME)
         self.style.theme_use(saved_theme)
 
         self.init_wavepacks()
@@ -119,7 +117,7 @@ class App(tkb.Window):
 
         # Themes
         theme_var = tkb.StringVar(
-            value=self.context.user_preferences.get("theme", "litera")
+            value=self.context.user_preferences.get("theme", DEFAULT_THEME)
         )
         self.theme_menu = tkb.Menu(self.menubar, tearoff=0)  # type: ignore
         for theme in THEMES:
@@ -154,18 +152,6 @@ class App(tkb.Window):
             MTLFrame,  # type: ignore
             "Compare or append new PI records to the MTL/CMD.",
         )
-
-        self.add_wavepack(
-            "Example Package",
-            ExampleFrame,  # type: ignore
-            "This is just an example of an additional WavePack!",
-        )
-
-        # self.add_wavepack(
-        #     "PI Tag Document Generator",
-        #     TDGFrame,  # type: ignore
-        #     "Generate Tag Documents for filter files and PI connectors.",
-        # )
 
     def start_launcher(self) -> None:
         """

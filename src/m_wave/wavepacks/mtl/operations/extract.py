@@ -403,9 +403,6 @@ class DataExtractor:
                 df = df.replace("�C", "°C", regex=False)
                 df = df.replace("�F", "°F", regex=False)
                 fixed_name = "pi_builder_input_fixed.csv"
-                # fixed_file = self.reporter.report_dir / fixed_name
-                # df.to_csv(fixed_file, encoding="utf-8-sig", index=False)
-                # df = read(fixed_file)
                 self.reporter.artifacts.save_csv(
                     fixed_name, df, "PI Builder csv with fixed symbols"
                 )

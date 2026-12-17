@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
 from threading import Thread
 from typing import TYPE_CHECKING
+
+import pythoncom
 
 if TYPE_CHECKING:
     from m_wave.core.ui.gui import App
@@ -46,17 +47,22 @@ from m_wave.core.wavepack.gui_frame import WavePackGUI
 
 # local extension
 from m_wave.wavepacks.mtl.controller import (
-    MTLController,
+    Controller,
 )
 from m_wave.wavepacks.mtl.operations.extract import DataExtractor
-from m_wave.wavepacks.mtl.utils.metadata import Metadata
-from m_wave.wavepacks.mtl.utils.paths import MTL_DEMO_VIDEO_PATH, MTL_INSTRUCTIONS_PATH
-from m_wave.wavepacks.mtl.utils.utils import (
+from m_wave.wavepacks.mtl.utils import (
     CheckSecurityOption,
     ProcessorRequest,
     ProcessorTypeOption,
     UIRefs,
 )
+from m_wave.wavepacks.mtl.utils.metadata import Metadata
+from m_wave.wavepacks.mtl.utils.paths import MTL_DEMO_VIDEO_PATH, MTL_INSTRUCTIONS_PATH
+
+REVISION_UNKNOWN = "Import Needed."
+REVISION_READING = "Reading..."
+REVISION_UNREADABLE = "Unreadable"
+_NOT_A_REVISION = {REVISION_UNKNOWN, REVISION_READING, REVISION_UNREADABLE}
 
 
 class MTLFrame(WavePackGUI):
@@ -75,7 +81,8 @@ class MTLFrame(WavePackGUI):
         )
         self.app = app
         self.context = self.app.context
-        self.controller: MTLController = MTLController(self.app, self.context)
+        self.controller: Controller = Controller(self.app, self.context)
+        self.controller.on_mtl_downloaded = self._on_mtl_downloaded
         self.help_label = "MTL/CMD"
 
         if self.reporter is not None:
@@ -96,7 +103,7 @@ class MTLFrame(WavePackGUI):
         self.opt_filter = tkb.StringVar()
         self.opt_process = tkb.StringVar(value=ProcessorTypeOption.NONE)
         self.opt_check_security = tkb.StringVar(value=CheckSecurityOption.NONE)
-        self.mtl_version = tkb.StringVar(value="Import needed.")
+        self.mtl_version = tkb.StringVar(value=REVISION_UNKNOWN)
         self._mtl_is_selected = tkb.BooleanVar(value=False)
         self._input_is_selected = tkb.BooleanVar(value=False)
 
@@ -150,12 +157,10 @@ class MTLFrame(WavePackGUI):
 
     def _check_for_mtl_document(self) -> None:
         """
-        Looks for a local MTL document. If found, reads its last revision on a
-        worker thread so the UI stays responsive, then finishes on the main thread.
+        Startup only: if a local MLT exists, select it and read its revision.
         """
         self.write("Checking files for a MTL document.")
         mtl_doc_path = self.metadata.mtl_document_path
-
         if not mtl_doc_path.exists():
             warn = (
                 "Local version of the MTL not found. "
@@ -163,21 +168,30 @@ class MTLFrame(WavePackGUI):
                 "download a current effective version of the MTL."
             )
             self.write(warn)
-
             return
-
         self.write("MTL file found.")
         self.opt_mtl_path.set(str(mtl_doc_path))
-        self._show_busy("Reading the MTL revision.\nThis may take a moment...")
+        self._read_revision_async(mtl_doc_path)
 
+    def _read_revision_async(self, path: Path) -> None:
+        """
+        Read the revisio nof 'path' on a worker thread, then update the display
+        on the mian thread. used at startup and whenever the MLT file changes.
+        """
+        self.mtl_version.set(REVISION_READING)
+        self._mtl_is_selected.set(False)
+        self._show_busy("Reading the MTL revision.\nThis may take a moment...")
         result: dict = {}
 
         def work() -> None:
+            pythoncom.CoInitialize()
             try:
                 extractor = DataExtractor(self.reporter, self.metadata)
-                result["revision"] = extractor.get_last_revision(mtl_doc_path)
+                result["revision"] = extractor.get_last_revision(path)
             except Exception as e:
                 result["error"] = e
+            finally:
+                pythoncom.CoUninitialize()
 
         thread = Thread(target=work, daemon=True)
         thread.start()
@@ -199,12 +213,13 @@ class MTLFrame(WavePackGUI):
         self._hide_busy()
 
         if "error" in result:
+            self.mtl_version.set(REVISION_UNREADABLE)
             msg = f"Could not read the revision of the local MTL: {result['error']}"
             self.write(msg)
             return
 
-        last_rev = result.get("revision")
-        if last_rev is None:
+        last_rev = str(result.get("revision") or "").strip()
+        if not last_rev:
             msg = (
                 "Could not determine the revision of the local MTL.\n"
                 "Use the Import button to download the latest revision."
@@ -212,13 +227,13 @@ class MTLFrame(WavePackGUI):
             self.write(msg)
             return
 
-        self.metadata.set_mtl_version(str(last_rev))
-        self.mtl_version.set(str(last_rev))
+        # Display only. Do NOT call self.metadata.set_mtl_version()
+        self.mtl_version.set(last_rev)
         self._mtl_is_selected.set(True)
         msg = (
-            f"Local MTL document is revision: {last_rev}.\n"
+            f"Selected MTL document is revision: {last_rev}.\n"
             "If this revision is incorrect. Please use the Import button\n"
-            "and the app will automatically download the latest revision."
+            "to download the latest effective revision."
         )
         self.write(msg)
 
@@ -283,6 +298,20 @@ class MTLFrame(WavePackGUI):
         # vid_link = self.controller.configs["mtl_help_vid_url"]
         # webbrowser.open(vid_link, new=1)
 
+    def _on_pick_mtl_clicked(self) -> None:
+        """
+        Pick an MTL workbook, then read its revision from the file.
+        """
+        file_path = askopenfilename(
+            title="Select the MTL/CMD workboook.",
+            filetypes=[("Excel workbooks", ("*.xlsx", "*.xlsm"))],
+        )
+        if not file_path:
+            return
+        path = Path(file_path)
+        self.opt_mtl_path.set(str(path))
+        self._read_revision_async(path)
+
     def _build_file_select(self) -> None:
         """
         Builds the file selection widgets for the UI.
@@ -311,11 +340,7 @@ class MTLFrame(WavePackGUI):
             bootstyle=PRIMARY,
             padding=PAD,
             width=15 - int(PAD / 1.5),
-            command=lambda: self._set_filepath(
-                self.opt_mtl_path,
-                self._mtl_is_selected,
-                (".xlsx",),
-            ),
+            command=self._on_pick_mtl_clicked,
         )
         pick_button.pack(side=RIGHT, padx=(0, PAD_X * 2.3))
 
@@ -383,7 +408,7 @@ class MTLFrame(WavePackGUI):
         """
         if file_types is None:
             types = [
-                ("Supported files", ("*.xlsx", "*.xlsm")),
+                ("Supported files", ("*.xlsx",)),
             ]
         else:
             types = [
@@ -397,9 +422,6 @@ class MTLFrame(WavePackGUI):
         if file_path:
             string_variable.set(file_path)
             is_selected.set(True)
-        else:
-            string_variable.set("Cancelled")
-            is_selected.set(False)
 
     def _build_config_options(self, width: int = 30) -> None:
         """
@@ -473,6 +495,7 @@ class MTLFrame(WavePackGUI):
         self.version_entry = tkb.Entry(
             bottom_row,
             textvariable=self.mtl_version,
+            state=READONLY,
         )
         self.version_entry.pack(side=RIGHT, padx=PAD_X)
 
@@ -555,15 +578,20 @@ class MTLFrame(WavePackGUI):
         objects to the process thread.
         """
 
+        revision = (
+            None
+            if self.mtl_version.get() in _NOT_A_REVISION
+            else self.mtl_version.get()
+        )
+
         req = ProcessorRequest(
             process_type=ProcessorTypeOption.DOWNLOAD,
-            user=self.context.user_id,
-            start_datetime=datetime.now(UTC),
             check_security=CheckSecurityOption.NONE,
             filter="MTL_CMD ManGo Download",
             mtl_worksheet_name=self.opt_mtl_worksheet_name.get(),
             mtl_file_path=Path(self.opt_mtl_path.get()),
             pib_file_path=Path(self.opt_pib_path.get()),
+            expected_revision=None,
         )
 
         ui = UIRefs(
@@ -577,7 +605,6 @@ class MTLFrame(WavePackGUI):
         )
 
         self.controller.start_process(req, ui)
-        self._mtl_is_selected.set(True)
 
     def _on_process_clicked(self) -> None:
         """
@@ -585,12 +612,13 @@ class MTLFrame(WavePackGUI):
         process button is clicked.
         """
         if not (self._mtl_is_selected.get() and self._input_is_selected.get()):
-            self.write("Please select both files to start process.")
+            self.write(
+                "Please select both files. The MTL Revision must be read before processing."
+            )
             return
 
         if self.opt_check_security.get() == CheckSecurityOption.NONE.value:
-            self.write("Plase select if you are processing the same or different")
-            self.write("PI environments.")
+            self.write("Plase select whether to check security strings.")
             return
 
         if self.opt_process.get() == ProcessorTypeOption.NONE.value:
@@ -604,15 +632,20 @@ class MTLFrame(WavePackGUI):
             self.write("A PI Builder csv, or update existing records.")
             return
 
+        revision = (
+            None
+            if self.mtl_version.get() not in _NOT_A_REVISION
+            else self.mtl_version.get()
+        )
+
         req = ProcessorRequest(
-            ProcessorTypeOption(self.opt_process.get()),
-            self.context.user_id,
-            datetime.now(UTC),
-            CheckSecurityOption(self.opt_check_security.get()),
-            self.opt_filter.get(),
-            self.opt_mtl_worksheet_name.get(),
-            Path(self.opt_mtl_path.get()),
-            Path(self.opt_pib_path.get()),
+            process_type=ProcessorTypeOption(self.opt_process.get()),
+            check_security=CheckSecurityOption(self.opt_check_security.get()),
+            filter=self.opt_filter.get(),
+            mtl_worksheet_name=self.opt_mtl_worksheet_name.get(),
+            mtl_file_path=Path(self.opt_mtl_path.get()),
+            pib_file_path=Path(self.opt_pib_path.get()),
+            expected_revision=revision,
         )
 
         ui = UIRefs(
@@ -626,3 +659,18 @@ class MTLFrame(WavePackGUI):
         )
 
         self.controller.start_process(req, ui)
+
+    def _on_mtl_downloaded(self, revision: str, path: Path) -> None:
+        """
+        Call after the mtl download event in the controller.
+        """
+        revision = str(revision or "").strip()
+        self.opt_mtl_path.set(str(path))
+        if not revision:
+            self.mtl_version.set(REVISION_UNREADABLE)
+            self._mtl_is_selected.set(False)
+            self.write("The MTL was downloaded but its revision could not be read.")
+            return
+        self.mtl_version.set(revision)
+        self._mtl_is_selected.set(True)
+        self.write(f"Downloaded MTL selected. Revision: {revision}")

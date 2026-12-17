@@ -111,6 +111,29 @@ def _get_scaled_geometry(
     return scaled_width, scaled_height
 
 
+def _find_screen_center(root, width, height):
+    """
+    Center the window on the screen
+    ``root.geometry(find_screen_center(root, width, height)``
+    """
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+    x = int((screen_width / 2) - (width / 2))
+    y = int((screen_height / 2) - (height / 2))
+
+    return f"{width}x{height}+{x}+{y}"
+
+
+def _find_geometry_center(root, parent_height, parent_width, height, width):
+    """
+    Center a widget on parent geometry.
+    """
+    x = int((parent_width / 2) - (width / 2))
+    y = int((parent_height / 2) - (height / 2))
+
+    return f"{width}x{height}+{x}+{y}"
+
+
 def apply_scaled_geometry(
     window: tkb.Window,
     width: int,
@@ -122,7 +145,12 @@ def apply_scaled_geometry(
     Apply a deferred scaled window geometry to for the active monitor.
     """
     scaled_w, scaled_h = _get_scaled_geometry(window, width, height, base_height)
-    window.after(delay, lambda: window.geometry(f"{scaled_w}x{scaled_h}"))
+    window.after(
+        delay,
+        lambda: window.geometry(
+            _find_screen_center(window, scaled_w, scaled_h),
+        ),
+    )
 
 
 def create_geometry_display(

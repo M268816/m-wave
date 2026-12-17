@@ -56,8 +56,8 @@ from m_wave.wavepacks.mtl.format.formatting import Formatting
 from m_wave.wavepacks.mtl.format.sorting import Sorting
 from m_wave.wavepacks.mtl.operations.extract import DataExtractor
 from m_wave.wavepacks.mtl.pdf_template import AppendPDFTemplate, ReportIssue
+from m_wave.wavepacks.mtl.utils import ProcessorRequest
 from m_wave.wavepacks.mtl.utils.metadata import Metadata
-from m_wave.wavepacks.mtl.utils.utils import ProcessorRequest
 
 VERSION_COLUMN = "Version"
 OLE_BUSY = -2146777998
@@ -102,6 +102,7 @@ class AppendOutcome:
     cleared_value_count: int = 0
     key_columns: list[str] = field(default_factory=list)
     new_version: str = ""
+    source_revision: str = ""
     filter_action: str | None = None
     written_to_mtl: bool = False
     verified: bool = False
@@ -131,8 +132,39 @@ class DataAppender:
         self.sorter = sorter
         self.outcome = AppendOutcome()
 
+    def _read_source_revision(self, request: ProcessorRequest) -> str:
+        """
+        The revision of the workbook being appended to. Read from the file itself.
+        """
+        try:
+            revision = self.extractor.get_last_revision(request.mtl_file_path)
+        except Exception as e:
+            raise AppendStopped(
+                f"The revision of the selected MTL could not be read: {e}"
+            ) from e
+
+        revision = str(revision or "").strip()
+        if not revision:
+            raise AppendStopped(
+                "The selected MTL has no readable revision, so new records "
+                "cannot be versioned."
+            )
+
+        self.outcome.source_revision = revision
+        self.journal.info(f"Source MTL revision (read from file): {revision}")
+
+        shown = (request.expected_revision or "").strip()
+        if shown and shown != revision:
+            raise AppendStopped(
+                f"The revision shown in M-WAVE ({shown}) does not match the "
+                f"selected workbook ({revision}). Re-select the file or re-import "
+                "the MTL."
+            )
+
+        return revision
+
     # =========================================================================
-    # Entry point (called by MTLProcessor.run_append on the worker thread)
+    # Entry point (called by Processor.run_append on the worker thread)
     # =========================================================================
     def run(self, request: ProcessorRequest) -> AppendPDFTemplate:
         self.outcome = AppendOutcome()
@@ -140,6 +172,7 @@ class DataAppender:
         self.formatter.report_issues.clear()
 
         try:
+            self.metadata.reload_config()
             self.metadata.set_worksheet_name(request.mtl_worksheet_name)
             self.journal.title(
                 f"APPEND STARTED FOR WORKSHEET: {request.mtl_worksheet_name}"
@@ -155,7 +188,8 @@ class DataAppender:
                     "This table does not yet have the capability to process data."
                 )
 
-            new_version = self._next_version()
+            source_revision = self._read_source_revision(request)
+            new_version = self._next_version(source_revision)
             keys = list(self.metadata.get_table_index_keys())
             self.outcome.key_columns = keys
 
@@ -242,19 +276,19 @@ class DataAppender:
         else:
             self.journal.subtitle("APPEND USES THE FULL MTL AND FULL PI BUILDER FILE")
 
-    def _next_version(self) -> int | float:
-        """Current MTL version + 1, as text without a trailing .0."""
-        raw = str(self.metadata.mtl_version or "").strip()
+    def _next_version(self, current: str) -> int | float:
+        """Current source revision + 1, as text without a trailing .0."""
         try:
-            number = float(raw) + 1
+            number = float(current) + 1
         except ValueError:
             raise AppendStopped(
-                f'The current MTL version "{raw}" is not a number. Download the '
-                "MTL/CMD or set the version before appending."
+                f'The current MTL version "{current}" is not a number.'
             ) from None
         value: int | float = int(number) if number.is_integer() else number
         self.outcome.new_version = str(value)
-        self.journal.info(f"Current MTL version: {raw}. Changed records get: {value}")
+        self.journal.info(
+            f"Current MTL version: {current}. Changed records get: {value}"
+        )
         return value
 
     def _validate_schema(
@@ -800,13 +834,14 @@ class DataAppender:
         self, request: ProcessorRequest, status: PDFReportStatus
     ) -> AppendPDFTemplate:
         o = self.outcome
+        report = self.reporter.report
         artifacts: list[Artifact] = list(self.reporter.artifacts.saved)
         return AppendPDFTemplate(
-            title="MTL/CMD Append Report",
-            subtitle=f"{self.metadata.mtl_doc_num} / {request.mtl_worksheet_name}",
-            report_id=str(request.report_name or "Append"),
-            user=request.user,
-            created_date=request.start_datetime,
+            title=report.title,
+            subtitle=report.subtitle,
+            report_id=report.id,
+            user=report.user,
+            created_date=report.started_at,
             status=status,
             mtl_source=request.mtl_file_path,
             pib_source=request.pib_file_path,

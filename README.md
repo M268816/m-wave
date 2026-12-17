@@ -1,6 +1,6 @@
 # M-WAVE
 
-**Workbook Automation & Verification Engine** · v1.4.6 · Windows · Python 3.11+
+**Workbook Automation & Verification Engine** · v1.4.7 · Windows · Python 3.11+
 
 M-WAVE is a Windows desktop app that checks and updates **Master Tag List / Master Data Context (MTL/CMD) Excel workbooks** against **PI Builder CSV exports**. Every run produces a review package: a PDF summary for non-technical reviewers, a technical journal, and CSV artifacts that support every result.
 
@@ -146,8 +146,8 @@ flowchart TD
     main["__main__.py<br/>DebugLog.setup, App"] --> app["core/gui.py App<br/>window, menus, WavePack registry"]
     app --> launcher["launcher/gui.py<br/>WavePack selection"]
     app --> wpgui["extensions/mtl/gui.py<br/>MTL WavePack GUI"]
-    wpgui --> ctrl["extensions/mtl/controller.py<br/>MTLController: worker thread, UI state"]
-    ctrl --> proc["extensions/mtl/processor.py<br/>MTLProcessor: runs the workflow"]
+    wpgui --> ctrl["extensions/mtl/controller.py<br/>Controller: worker thread, UI state"]
+    ctrl --> proc["extensions/mtl/processor.py<br/>Processor: runs the workflow"]
     proc --> ops["function/: extract, compare, append, security<br/>format/: formatting, sorting"]
     ctrl --> rep["core/reporting/reporter.py<br/>Reporter"]
     proc --> rep

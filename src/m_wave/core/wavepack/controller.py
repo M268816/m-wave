@@ -13,9 +13,9 @@ from ttkbootstrap.widgets.scrolled import ScrolledText
 
 # local
 from m_wave.core.config.context import AppContext
+from m_wave.core.reporting.reporter import Reporter
 from m_wave.core.ui.dispatcher import GUIUpdateDispatcher, UICall
 from m_wave.core.ui.events import UIEvent
-from m_wave.core.reporting.reporter import Reporter
 
 
 class WavePackController:

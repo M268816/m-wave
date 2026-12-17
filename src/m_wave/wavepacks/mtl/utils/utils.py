@@ -1,11 +1,9 @@
-# Copyright 2026 Merck KGaA, Darmstadt, Germany and/or its affiliates.
-# All rights reserved
+# Copyright 2026 Merck KGaA, Darmstadt, Germany and/or its affiliates. All rights reserved
 # Author: Raymond Comeau, MilliporeSigma Data Systems Technician, Jaffrey NH
 # This tool was created with the help of AI.
 
 # stdlib
 from dataclasses import dataclass
-from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
@@ -75,17 +73,17 @@ class ProcessorRequest:
     """
 
     process_type: ProcessorTypeOption
-    user: str
-    start_datetime: datetime
     check_security: CheckSecurityOption
     filter: str
     mtl_worksheet_name: str
     mtl_file_path: Path
     pib_file_path: Path
+    title: str | None = None
+    expected_revision: str | None = None  # shown in GUI; used only as a check
 
     @property
-    def report_name(self) -> str | None:
-        return self.filter or None
+    def report_name(self) -> str:
+        return self.title or self.filter
 
 
 def report_shape_differences(

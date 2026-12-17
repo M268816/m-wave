@@ -173,6 +173,7 @@ class AppendPDFTemplate(PDFReportTemplate):
     worksheet_name: str | None = None
     ignored_filter: str | None = None
     new_version: str = ""
+    source_revision: str = ""
     rows_in_mtl_before: int = 0
     rows_in_pib: int = 0
     rows_rejected: int = 0
@@ -232,6 +233,8 @@ class AppendPDFTemplate(PDFReportTemplate):
         rows.append(("PI Builder source", shorten_path(self.pib_source)))
         if self.key_columns:
             rows.append(("Match keys", ", ".join(self.key_columns)))
+        if self.source_revision:
+            rows.append(("Source revision", self.source_revision))
         if self.new_version:
             rows.append(("Version applied", self.new_version))
         rows.append(

@@ -27,8 +27,8 @@ from m_wave.wavepacks.mtl.pdf_template import (
     SecurityComparisonSummary,
     SecurityDifferenceRecord,
 )
+from m_wave.wavepacks.mtl.utils import report_shape_differences
 from m_wave.wavepacks.mtl.utils.metadata import Metadata
-from m_wave.wavepacks.mtl.utils.utils import report_shape_differences
 
 MTL_NAME = "MTL"
 PIB_NAME = "PI Builder"
@@ -612,28 +612,6 @@ class Comparisons:
 
         if string_failed:
             result.failing_records.add(record_key)
-
-    def _passes_security_matrix(self, comparison: dict[str, Any]) -> bool:
-        """
-        Whether the PI Builder string satisfies the security matrix.
-
-        Uses SecurityParser's validated value when provided; otherwise it applies the
-        same rule from the returned settings.
-        """
-        if "validated" in comparison:
-            return bool(comparison["validated"])
-
-        if self.metadata.worksheet_has_permeable_permissions():
-            settings = comparison.get("permeable_settings", {})
-            pib_key = "pib_setting_effective"
-        else:
-            settings = comparison.get("all_settings", {})
-            pib_key = "pib_setting"
-
-        return all(
-            setting[pib_key] == setting["matrix_setting"]
-            for setting in settings.values()
-        )
 
     def _build_security_records(self, result: SecurityComparisonResult) -> pd.DataFrame:
         records = self.sec_string_parser.create_security_dataframe(result.results)

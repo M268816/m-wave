@@ -20,8 +20,8 @@ from m_wave.core.utils import DATETIME_FORMAT_MERCK
 
 # local extension
 from m_wave.wavepacks.mtl.pdf_template import ReportIssue
+from m_wave.wavepacks.mtl.utils import report_shape_differences
 from m_wave.wavepacks.mtl.utils.metadata import Metadata, TableType
-from m_wave.wavepacks.mtl.utils.utils import report_shape_differences
 
 _VALUE_NORMALIZATION_MAP: dict = {
     "TRUE": "True",
@@ -256,7 +256,7 @@ class Formatting:
             return
 
         self.reporter.artifacts.save_csv(
-            "collected_na_rows",
+            "collected_na_rows.csv",
             collected,
             "Rows that did not have proper keys assigned and were dropped from the data.",
         )

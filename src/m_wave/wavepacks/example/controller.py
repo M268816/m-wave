@@ -140,7 +140,10 @@ class ExampleController(WavePackController):
         reporter = self.reporter
 
         try:
-            report = reporter.start_report(request.report_name)
+            report = reporter.start_report(
+                title=request.report_name,
+                subtitle="An example process.",
+            )
             template = self.processor.run(request)
             reporter.finish_report(template)
             reporter.notifier.info(

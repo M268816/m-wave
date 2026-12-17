@@ -73,10 +73,11 @@ class AppPaths:
         Assumes the file is located at:
             m-wave/src/m_wave/core/paths.py
         This means:
-            resolve().parents[0] = ./src/m_wave/core
-            resolve().parents[1] = ./src/m_wave
-            resolve().parents[2] = ./src
-            resolve().parents[3] = ./m-wave
+            resolve().parents[0] = ./m-wave/src/m_wave/core/config/
+            resolve().parents[1] = ./m-wave/src/m_wave/core
+            resolve().parents[2] = ./m-wave/src/m_wave
+            resolve().parents[3] = ./m-wave/src
+            resolve().parents[4] = ./m-wave
         """
         if self.is_frozen:
             # If app is running as a compiled executable
@@ -84,7 +85,7 @@ class AppPaths:
 
         # Otherwise app is running in development
         # and needs to be resolved at ./m-wave
-        return Path(__file__).resolve().parents[3]  # ./m-wave
+        return Path(__file__).resolve().parents[4]  # ./m-wave
 
     def get_package_root(self) -> Path:
         """
@@ -97,7 +98,7 @@ class AppPaths:
         if self.is_frozen:
             return self.get_resource_root()
 
-        return Path(__file__).resolve().parents[1]  # ./m-wave/src/m_wave
+        return Path(__file__).resolve().parents[2]  # ./m-wave/src/m_wave
 
     def get_exe_dir(self) -> Path:
         """

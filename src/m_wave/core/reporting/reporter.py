@@ -14,8 +14,8 @@ else except start and finish runs:
     reporter.artifacts  Artifacts     -> handles comparison files for technical review
     reporter.pdf        PdfReport     -> handles the non-technical review report
     reporter.notifier   Notifier      -> modal notifications for the user
-    reporter.report     ReportRequest -> name, ID, folder and start time of the current
-                                         run
+    reporter.report     ReportRequest -> title, subtitle, ID, folder and start time of
+                                         the current run
 
 Example run: (Instanced in a WavePack controller):
 
@@ -74,7 +74,8 @@ class ReportRequest:
     Use this to fill in a PDF template.
     """
 
-    name: str
+    title: str
+    subtitle: str
     id: str  # also the run folder name, shown on the PDF
     user: str
     started_at: datetime
@@ -93,18 +94,21 @@ class ReportRequest:
         return self.folder / ARTIFACTS_FOLDER
 
     @classmethod
-    def create(cls, name: str, output_dir: Path) -> ReportRequest:
+    def create(cls, title: str, subtitle: str, output_dir: Path) -> ReportRequest:
         """Make the ReportRequest and its output folder."""
-        name = name.strip() or "Not Named"
+        title = title.strip() or "Not Named"
         started_at = datetime.now().astimezone()
-        safe_name = (
-            name.replace(" ", "_").replace("*", "").replace("/", "-").replace("\\", "-")
+        safe_title = (
+            title.replace(" ", "_")
+            .replace("*", "")
+            .replace("/", "-")
+            .replace("\\", "-")
         )
-        run_id = f"({started_at.strftime(DATETIME_FORMAT)})_{safe_name}"
+        run_id = f"({started_at.strftime(DATETIME_FORMAT)})_{safe_title}"
 
         folder = output_dir / run_id
         folder.mkdir(parents=True, exist_ok=True)
-        return cls(name, run_id, USER, started_at, folder)
+        return cls(title, subtitle, run_id, USER, started_at, folder)
 
 
 class Reporter:
@@ -132,7 +136,9 @@ class Reporter:
         """
         self.journal.display_to(text_box, show_time, show_level)
 
-    def start_report(self, name: str, output_dir: Path | None = None) -> ReportRequest:
+    def start_report(
+        self, title: str, subtitle: str, output_dir: Path | None = None
+    ) -> ReportRequest:
         """
         Create the report folder, open journal.log and write the run header.
         """
@@ -143,14 +149,16 @@ class Reporter:
             )
             self._close_report()
 
-        self.report = ReportRequest.create(name, output_dir or PATHS.reports_dir)
+        self.report = ReportRequest.create(
+            title, subtitle, output_dir or PATHS.reports_dir
+        )
         self._report_duration = time.perf_counter()
 
         self.journal.open_file(self.report.journal_path)
         self.artifacts.start(self.report.artifacts_folder)
         self.debug.info("===== REPORT STARTED: %s =====", self.report.id)
 
-        self.journal.title(self.report.name)
+        self.journal.title(self.report.title)
         self.journal.info(f"Report ID:   {self.report.id}")
         self.journal.info(f"User:     {self.report.user}")
         self.journal.info(
@@ -190,13 +198,14 @@ class Reporter:
         self.journal.error("The full traceback is in the debug log.")
 
         template = ErrorPdfTemplate(
-            title=self.report.name,
+            title=self.report.title,
             report_id=self.report.id,
             user=self.report.user,
             created_date=self.report.started_at,
             status=PDFReportStatus.ERRORED,
             error_text=error_text,
         )
+
         pdf_path = self.pdf.save(template, self.report.pdf_path)
         self._write_footer(PDFReportStatus.ERRORED, pdf_path)
         self._close_report()

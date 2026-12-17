@@ -17,7 +17,6 @@ goes through reporter.notifier, so the processor can be tested without a GUI.
 """
 
 # stdlib
-import csv
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,11 +39,11 @@ from m_wave.wavepacks.mtl.pdf_template import (
     DownloadPDFTemplate,
     ReportIssue,
 )
-from m_wave.wavepacks.mtl.utils.metadata import Metadata
-from m_wave.wavepacks.mtl.utils.utils import (
+from m_wave.wavepacks.mtl.utils import (
     CheckSecurityOption,
     ProcessorRequest,
 )
+from m_wave.wavepacks.mtl.utils.metadata import Metadata
 
 
 @dataclass(frozen=True)
@@ -66,7 +65,7 @@ def _ignore_processor_event(event: EventMTLDownloaded):
     """
 
 
-class MTLProcessor:
+class Processor:
     def __init__(self, reporter: Reporter, emit_event: EventSink | None = None) -> None:
         self.reporter = reporter
         self._emit_event = emit_event or _ignore_processor_event
@@ -89,19 +88,22 @@ class MTLProcessor:
 
     def _build_download_pdf(
         self,
-        request: ProcessorRequest,
         status: PDFReportStatus,
         issues: list[ReportIssue],
     ) -> DownloadPDFTemplate:
         """
         Helps build and update the status of a MTLDownloadRequest
         """
-        report_id = request.report_name or "No ID Needed"
+        report = self.reporter.report
+        assert report is not None, (
+            "The controller must call reporter.start_report() first."
+        )
         return DownloadPDFTemplate(
-            title="MTL/CMD Download",
-            report_id=report_id,
-            user=request.user,
-            created_date=request.start_datetime,
+            title=report.title,
+            subtitle=report.subtitle,
+            report_id=report.id,
+            user=report.user,
+            created_date=report.started_at,
             status=status,
             issues=issues,
         )
@@ -129,7 +131,6 @@ class MTLProcessor:
                     )
                 )
                 return self._build_download_pdf(
-                    request,
                     PDFReportStatus.FAIL,
                     download_issues + self.extractor.report_issues,
                 )
@@ -144,7 +145,6 @@ class MTLProcessor:
                     ReportIssue("Collecting revision data", message, "error")
                 )
                 return self._build_download_pdf(
-                    request,
                     PDFReportStatus.ERRORED,
                     download_issues + self.extractor.report_issues,
                 )
@@ -153,10 +153,9 @@ class MTLProcessor:
                 message = "The downloaded MTL/CMD revision could not be read."
                 self.journal.error(message)
                 download_issues.append(
-                    ReportIssue("Collectiong revision data", message, "error")
+                    ReportIssue("Collecting revision data", message, "error")
                 )
                 return self._build_download_pdf(
-                    request,
                     PDFReportStatus.FAIL,
                     download_issues + self.extractor.report_issues,
                 )
@@ -164,14 +163,11 @@ class MTLProcessor:
             self.journal.subtitle("MTL/CMD SUCCESSFULLY DOWNLOADED")
             self.journal.info(f"Revision captured: {revision}")
 
-            self.metadata.set_mtl_version(str(revision))
-
             self._emit_event(
                 EventMTLDownloaded(revision=str(revision), path=download_path)
             )
 
             return self._build_download_pdf(
-                request,
                 PDFReportStatus.PASS,
                 download_issues + self.extractor.report_issues,
             )
@@ -184,7 +180,6 @@ class MTLProcessor:
             self.journal.error(f"{e}")
             self.debug.error(e_text + ": %s", e, error=e)
             pdf = self._build_download_pdf(
-                request,
                 PDFReportStatus.ERRORED,
                 download_issues + self.extractor.report_issues,
             )
@@ -201,20 +196,21 @@ class MTLProcessor:
         """
         Helps build and update the status of a MTLDownloadRequest
         """
+        report = self.reporter.report
+        assert report is not None, (
+            "The controller must call reporter.start_report() first."
+        )
         _comparison_fields = comparison_fields if comparison_fields is not None else {}
         return ComparisonPDFTemplate(
-            title="MTL vs PI Builder Comparison Report",
-            subtitle=(
-                "Field-level comparison of the Master Tag List "
-                "against the PI Builder input."
-            ),
-            report_id=str(request.report_name),
+            title=report.title,
+            subtitle=report.subtitle,
+            report_id=report.id,
             status=status,
-            created_date=request.start_datetime,
+            user=report.user,
+            created_date=report.started_at,
             mtl_source=request.mtl_file_path,
             pib_source=request.pib_file_path,
             csv_export_path=csv_export_path,
-            user=request.user,
             issues=issues,
             artifacts=self.reporter.artifacts.saved,
             **_comparison_fields,
@@ -227,13 +223,13 @@ class MTLProcessor:
         """
         comparison_issues: list[ReportIssue] = []
         try:
+            report = self.reporter.report
             self.metadata.set_worksheet_name(request.mtl_worksheet_name)
             self.journal.title(
                 f"COMPARISON STARTED FOR WORKSHEET: {request.mtl_worksheet_name}"
             )
             self.journal.subtitle(
-                f"THIS REPORT WAS GENERATED BY: {request.user} "
-                f" ON {request.start_datetime}"
+                f"THIS REPORT WAS GENERATED BY: {report.user} ON {report.started_at}"
             )
             check = (
                 "SHALL CHECK SECURITY STRINGS"
@@ -396,7 +392,7 @@ class MTLProcessor:
                 "An unexpected error occurred while attempting to run the "
                 "comparison process"
             )
-            self.debug.debug(msg + ": %s", e)
+            self.debug.error(msg + ": %s", e, error=e)
             self.journal.error(msg)
             issue = ReportIssue("Unexpected comparison run error.", msg, "critical")
             comparison_issues.append(issue)
@@ -412,27 +408,3 @@ class MTLProcessor:
         Never filters, never writes to the original file. See function/append.py
         """
         return self.appender.run(request)
-
-    def _read_csv(self, path: Path) -> list[list[str]]:
-        with open(path, newline="", encoding="utf-8-sig") as file:
-            rows = list(csv.reader(file))
-        self.debug.debug("First row: %r", rows[0] if rows else None)
-        return rows
-
-    def _make_template(
-        self, status: PDFReportStatus, rows: list[list[str]]
-    ) -> PDFReportTemplate:
-        """The PDF is built from data, never from journal lines."""
-        report = self.reporter.report
-        assert report is not None, (
-            "The controller must call reporter.start_report() first."
-        )
-
-        return ComparisonPDFTemplate(
-            title=report.name,
-            report_id=report.id,
-            user=report.user,
-            created_date=report.started_at,
-            status=status,
-            subtitle="Just a little subtitle",
-        )
