@@ -57,10 +57,9 @@ REM -----------------------------------------------------------------
 REM pip-audit
 REM -----------------------------------------------------------------
 
-echo Running pip-audit...
+echo Running pip-audit against the virtual environment...
 
 "%VENV_PYTHON%" -m pip_audit ^
-    -r "%PROJECT_ROOT%\requirements.txt" ^
     -f json ^
     -o "%SECURITY_DIR%sec-pip-audit.json" ^
     -v

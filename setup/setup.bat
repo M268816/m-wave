@@ -27,6 +27,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if not exist "%PROJECT_ROOT%\uv.lock" (
+  echo uv.lock was not found.
+  echo From thr project root, run: uv lock
+  pause
+  exit /b 1
+)
+
 echo Project root:
 echo %PROJECT_ROOT%
 echo.
@@ -51,44 +58,17 @@ if not exist "%VENV_PYTHON%" (
     echo Virtual environment found.
 )
 
-echo DONE
-echo.
+echo Synching locked dependencies and installing M-WAVE...
 
-echo Installing requirements...
-
-if exist "%PROJECT_ROOT%\requirements.txt" (
-    uv pip install ^
-        -r "%PROJECT_ROOT%\requirements.txt" ^
-        --python "%VENV_PYTHON%"
-
-    if errorlevel 1 (
-        echo Failed to install requirements.
-        pause
-        exit /b 1
-    )
-) else (
-    echo requirements.txt not found.
-    echo Skipping requirements installation.
-)
-
-echo DONE
-echo.
-
-echo Installing m_wave package in editable mode...
-
-uv pip install ^
-    -e "%PROJECT_ROOT%" ^
-    --python "%VENV_PYTHON%"
-
+uv sync --locked --all-groups --python 3.11
 if errorlevel 1 (
-    echo Failed to install m_wave.
-    pause
-    exit /b 1
+  echo Failed to sync dependencies from uv.lock
+  echo Check that uv.lock matches pyproject.toml and Python 3.11 is available.
+  pause
+  exit /b 1
 )
 
-echo DONE
 echo.
-
 echo Virtual environment ready at:
 echo %VENV_DIR%
 echo.

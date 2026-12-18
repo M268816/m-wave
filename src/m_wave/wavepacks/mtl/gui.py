@@ -632,10 +632,9 @@ class MTLFrame(WavePackGUI):
             self.write("A PI Builder csv, or update existing records.")
             return
 
-        revision = (
-            None
-            if self.mtl_version.get() not in _NOT_A_REVISION
-            else self.mtl_version.get()
+        shown_revision = self.mtl_version.get().strip()
+        expected_revision = (
+            shown_revision if shown_revision not in _NOT_A_REVISION else None
         )
 
         req = ProcessorRequest(
@@ -645,7 +644,7 @@ class MTLFrame(WavePackGUI):
             mtl_worksheet_name=self.opt_mtl_worksheet_name.get(),
             mtl_file_path=Path(self.opt_mtl_path.get()),
             pib_file_path=Path(self.opt_pib_path.get()),
-            expected_revision=revision,
+            expected_revision=expected_revision,
         )
 
         ui = UIRefs(

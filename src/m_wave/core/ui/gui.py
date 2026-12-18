@@ -254,7 +254,10 @@ class App(tkb.Window):
         If an option changes, try to set the config value.
         """
         set_config_value(
-            get_user_prefs_path(), self.context.user_preferences, config_key, var
+            get_user_prefs_path(),
+            self.context.user_preferences,
+            config_key,
+            var.get(),
         )
 
     def _on_theme_change(self, theme: tkb.StringVar) -> None:
@@ -263,7 +266,10 @@ class App(tkb.Window):
         change the theme.
         """
         if set_config_value(
-            get_user_prefs_path(), self.context.user_preferences, "theme", theme
+            get_user_prefs_path(),
+            self.context.user_preferences,
+            "theme",
+            theme.get(),
         ):
             self.style.theme_use(theme.get())
 

@@ -1,6 +1,6 @@
 # M-WAVE
 
-**Workbook Automation & Verification Engine** · v1.4.7 · Windows · Python 3.11+
+**Workbook Automation & Verification Engine** · v1.4.8 · Windows · Python 3.11+
 
 M-WAVE is a Windows desktop app that checks and updates **Master Tag List / Master Data Context (MTL/CMD) Excel workbooks** against **PI Builder CSV exports**. Every run produces a review package: a PDF summary for non-technical reviewers, a technical journal, and CSV artifacts that support every result.
 

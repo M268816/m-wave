@@ -5,10 +5,13 @@
 
 # stdlib
 import json
+import os
+import tempfile
 import tkinter as tk
 import warnings
 from pathlib import Path
 from tkinter import font
+from typing import Any
 
 # third party
 import ttkbootstrap as tkb
@@ -41,6 +44,13 @@ DATETIME_FORMAT = "%Y-%m-%dT%H_%M_%SZ"
 DATETIME_FORMAT_MERCK = "%d-%b-%Y %H:%M:%S"
 
 
+# CUSTOM ERROR TYPES
+
+
+class ConfigFileError(RuntimeError):
+    """A configuration file could not be read or written."""
+
+
 # COMPUTED CONSTANTS
 def get_user_prefs_path() -> Path:
     """
@@ -65,13 +75,11 @@ def get_user_prefs_path() -> Path:
     try:
         PATHS.user_preferences_dir.mkdir(parents=True, exist_ok=True)
 
-        with open(default_prefs_path, "r", encoding="utf-8") as f:
-            default_prefs = json.load(f)
-
-        with open(user_prefs_path, "w", encoding="utf-8") as f:
-            json.dump(default_prefs, f, indent=2)
+        default_prefs = load_configs(default_prefs_path)
+        save_configs(user_prefs_path, default_prefs)
 
         return user_prefs_path
+
     except Exception as e:
         warnings.warn(
             f"Could not create user preferences at: {user_prefs_path}. "
@@ -189,41 +197,75 @@ def load_configs(config_path: Path) -> dict:
     Load a configuration for user options of a WavePack. Usually used in the
     root/AppWindow. Returns a dict of settings.
     """
-    with open(config_path, "r", encoding="utf-8") as f:
-        try:
-            cfg = json.load(f)
-            return cfg
-        except json.JSONDecodeError as e:
-            raise json.JSONDecodeError(
-                f"Failed to decode file at: {config_path}: {e.msg}",
-                e.doc,
-                e.pos,
-            )
-        except Exception as e:
-            raise RuntimeError(
-                f"An unexpected error occurred while trying to load the configuration file.\n{e}"
-            )
+    path = Path(config_path)
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            config = json.load(file)
+    except (OSError, json.JSONDecodeError):
+        raise ConfigFileError(f"Could not load configuration from {path}.")
+
+    if not isinstance(config, dict):
+        raise ConfigFileError(f"Configuration at {path}, must contain a JSON object.")
+
+    return config
+
+
+def save_configs(config_path: Path, config: dict[str, Any]) -> None:
+    """
+    Write a JSON config safely, replacing the original only after success
+    """
+    path = Path(config_path)
+    temp_path: Path | None = None
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Keep a temp file beside the target so os.replace stays on
+        # the same filesystem
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+            temp_path = Path(file.name)
+            json.dump(config, file, indent=2, ensure_ascii=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+
+        # Replace the target only after the complete JSON has been written.
+        os.replace(temp_path, path)
+
+    except (OSError, TypeError, ValueError):
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise ConfigFileError(f"Could not save configuration to {path}.")
 
 
 def set_config_value(
     config_path: Path,
     config_variable: dict,
     key: str,
-    value: tkb.StringVar | tkb.BooleanVar,
+    value: Any,
 ) -> bool:
     """
     Write a single user configuration through a dict key.
     Returns True if the value was written. Raises runtime error if it fails.
     Warning: will mutate the given config_variable with new data.
     """
-    try:
-        with open(config_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        cfg[key] = value.get()
-        with open(config_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-        config_variable.clear()
-        config_variable.update(cfg)
-        return True
-    except Exception as e:
-        raise RuntimeError(f"Could not set the configuration.\n{e}")
+    config = load_configs(config_path)
+    config[key] = value
+
+    # The in-memory state changes only if the disk write succeeds.
+    save_configs(config_path, config)
+
+    config_variable.clear()
+    config_variable.update(config)
+    return True
