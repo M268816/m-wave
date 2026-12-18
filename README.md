@@ -1,6 +1,6 @@
 # M-WAVE
 
-**Workbook Automation & Verification Engine** · v1.4.8 · Windows · Python 3.11+
+**Workbook Automation & Verification Engine** · v1.4.9 · Windows · Python 3.11+
 
 M-WAVE is a Windows desktop app that checks and updates **Master Tag List / Master Data Context (MTL/CMD) Excel workbooks** against **PI Builder CSV exports**. Every run produces a review package: a PDF summary for non-technical reviewers, a technical journal, and CSV artifacts that support every result.
 
@@ -35,7 +35,7 @@ M-WAVE is a Windows desktop app that checks and updates **Master Tag List / Mast
 
 ### Append rules
 
-These are the design rules in `extensions/mtl/function/append.py`:
+These are the design rules in `wavepacks/mtl/operations/append.py`:
 
 1. **No filters.** Append uses the whole table and the whole CSV. If you enter a filter, Append ignores it and logs a warning.
 2. **No silent drops.** Every CSV row lands in exactly one bucket: rejected, inserted, updated or unchanged. Every MTL row is kept. If the counts don't add up, nothing is written.
@@ -103,7 +103,7 @@ reports/
 
 ## Where files live
 
-Paths are resolved by `core/paths.py` (`AppPaths`), so the same code works from source and from the packaged exe.
+Paths are resolved by `core/config/paths.py` (`AppPaths`), so the same code works from source and from the packaged exe.
 
 | Kind | From source | Packaged `.exe` |
 |---|---|---|
@@ -143,23 +143,23 @@ The working copy is created from the template on first run. It defines:
 
 ```mermaid
 flowchart TD
-    main["__main__.py<br/>DebugLog.setup, App"] --> app["core/gui.py App<br/>window, menus, WavePack registry"]
+    main["__main__.py<br/>debug logging and application start"] --> app["core/ui/gui.py<br/>App: root window and WavePack registry"]
     app --> launcher["launcher/gui.py<br/>WavePack selection"]
-    app --> wpgui["extensions/mtl/gui.py<br/>MTL WavePack GUI"]
-    wpgui --> ctrl["extensions/mtl/controller.py<br/>Controller: worker thread, UI state"]
-    ctrl --> proc["extensions/mtl/processor.py<br/>Processor: runs the workflow"]
-    proc --> ops["function/: extract, compare, append, security<br/>format/: formatting, sorting"]
-    ctrl --> rep["core/reporting/reporter.py<br/>Reporter"]
-    proc --> rep
-    rep --> parts["DebugLog · Journal · Artifacts · PdfReport · Notifier"]
-    ctrl -. "UICall via gui_dispatcher" .-> app
+    app --> mtlgui["wavepacks/mtl/gui.py<br/>MTL/CMD interface"]
+    mtlgui --> ctrl["wavepacks/mtl/controller.py<br/>worker thread and UI state"]
+    ctrl --> proc["wavepacks/mtl/processor.py<br/>workflow coordination"]
+    proc --> ops["wavepacks/mtl/operations/<br/>extract, compare, append, security"]
+    ctrl --> reporter["core/reporting/reporter.py<br/>Reporter"]
+    proc --> reporter
+    reporter --> parts["DebugLog · Journal · Artifacts · PDF · Notifier"]
+    ctrl -. "UI dispatcher/events" .-> app
 ```
 
 **Key ideas**
 
-- **WavePacks are plug-ins.** Each one has a GUI frame (`core/wavepacks/gui_frame.py`), a controller (`core/wavepacks/controller.py`) and its own processing code.
-- **Runs happen on a worker thread.** The controller starts the run. All UI updates go back to the Tk main thread through `core/gui_dispatcher.py`, and pop-ups go through a FIFO modal queue so dialogs never overlap.
-- **One `Reporter` per WavePack.** It starts and finishes each run and owns its five parts:
+- **WavePacks are plug-ins.** The shared controller, GUI-frame and processor interfaces are in `core/wavepack/`; the current MTL/CMD implementation is in `wavepacks/mtl/`.
+- **Runs happen on a worker thread.** The WavePack controller starts the run. UI updates are dispatched back to the Tk main thread through `core/ui/dispatcher.py` and `core/ui/events.py`.
+- **One `Reporter` per WavePack.** It starts and finishes each run and owns the run's journal, artifacts, PDF, notifications and report metadata.
 
   | Part | Role |
   |---|---|
@@ -183,112 +183,135 @@ flowchart TD
 
 ```
 m-wave/
-├── pyproject.toml            # metadata, dependencies, dev group
-├── requirements.txt          # legacy install list (being replaced by uv.lock)
-├── wave.spec                 # PyInstaller spec
-├── setup/                    # setup.bat / run.bat (plus .sh variants)
-├── security_checks/          # security_check.bat (bandit, pip-audit, gitleaks)
-├── quarantine/               # parked, unsupported WavePacks (not built)
+├── .python-version             # Python 3.11 project pin
+├── .gitleaks                   # Gitleaks configuration
+├── pyproject.toml              # package metadata, dependencies, Poe and Ruff config
+├── uv.lock                     # resolved dependency versions
+├── wave.spec                   # PyInstaller one-file build specification
+├── setup/                      # Windows and shell setup/run helpers
+├── security_checks/            # legacy local report wrapper; Poe tasks are in pyproject.toml
 └── src/m_wave/
-    ├── __main__.py           # entry point
-    ├── assets/               # configurations/, images/, instruction_files/
+    ├── __main__.py             # application entry point
+    ├── app.py                  # reserved composition root; currently a TODO
+    ├── assets/                 # bundled configurations, images and instructions
     ├── core/
-    │   ├── gui.py            # App: root window, menus, WavePack registry
-    │   ├── context.py        # AppContext: shared runtime state
-    │   ├── gui_dispatcher.py # worker → main-thread UI calls
-    │   ├── gui_events.py
-    │   ├── paths.py          # AppPaths (PyInstaller-aware)
-    │   ├── utils.py          # fonts, layout, JSON config I/O, date formats
-    │   ├── reporting/        # reporter, debug_log, journal, artifacts, notifier, pdf_*
-    │   └── wavepacks/        # base controller, gui_frame, processor
-    ├── launcher/gui.py       # WavePack launcher screen
-    └── extensions/
-        ├── mtl/
-        │   ├── gui.py, controller.py, processor.py, pdf_template.py
-        │   ├── function/     # extract (incl. download), compare, append, security
-        │   ├── format/       # formatting, sorting
-        │   └── utils/        # metadata, paths, utils
-        └── example/          # development example only
+    │   ├── config/             # AppContext and application paths
+    │   ├── reporting/          # Reporter, journal, artifacts, notifier and pdf/
+    │   ├── ui/                 # Tk application, dispatcher and UI events
+    │   ├── wavepack/           # shared controller, GUI-frame and processor bases
+    │   └── utils.py            # shared utility functions
+    ├── launcher/gui.py         # WavePack launcher screen
+    └── wavepacks/
+        ├── mtl/                # MTL/CMD GUI, controller and processor
+        │   ├── operations/     # append, compare, extract and security
+        │   ├── format/         # formatting and sorting
+        │   └── utils/          # MTL-specific helpers
+        ├── example/            # development example
+        └── tag_doc_gen/        # separate, unvalidated WavePack
 ```
-
-> `extensions/mtl/process.py` is legacy code from before the reporting refactor and is scheduled for deletion (CR-008).
 
 ---
 
 ## Development setup
 
-**Requirements:** Windows, Microsoft Excel, [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv` or `scoop install uv`). uv provides Python 3.11 if it isn't already installed.
+**Requirements:** Windows, Microsoft Excel desktop, and [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv` or `scoop install uv`). M-WAVE currently uses `xlwings` for Excel automation, so Excel must be installed for MTL/CMD workflows.
+
+The project dependencies are declared in `pyproject.toml`; `uv.lock` records the resolved versions. Use `uv sync` to install the project and keep the virtual environment aligned with the lockfile.
 
 ### Quick start
 
+From the project root, run:
+
 ```bat
 setup\setup.bat
-setup\run.bat
 ```
+
+The setup script creates `.venv` with Python 3.11 and installs the project plus all dependency groups from the lockfile. It sets `UV_LINK_MODE=copy` for this command, which avoids hardlink warnings in OneDrive or other cloud-synced folders. If the script is unavailable, use the manual setup below.
 
 ### Manual setup
 
-Every command pins the interpreter, so it doesn't matter which `python` comes first on `PATH`:
+In PowerShell, from the project root:
 
-```bat
-uv venv --python 3.11 .venv
-uv pip install -r requirements.txt --python .venv\Scripts\python.exe
-uv pip install -e . --python .venv\Scripts\python.exe
+```powershell
+$env:UV_LINK_MODE = "copy"
+uv venv --python 3.11 --prompt m-wave .venv
+uv sync --locked --all-groups --python 3.11
 ```
 
-Run it with:
+`--locked` makes the command use the committed `uv.lock` and fail if it no longer matches `pyproject.toml`. `--all-groups` includes development tools such as Poe, Ruff, pytest, Bandit and PyInstaller.
 
-```bat
-.venv\Scripts\python -m m_wave
+You do not need to activate `.venv`; `uv run` executes commands in the project environment:
+
+```powershell
+# Start the application
+uv run python -m m_wave
+
+# Or use the installed command, if the project entry point is available
+uv run m-wave
 ```
 
-or, from the activated venv, `m-wave`.
+### Code quality and security checks
 
-### Security checks
+Run the project's local Poe tasks from the project root:
 
-```bat
-security_checks\security_check.bat
+```powershell
+uv run poe check
+uv run poe security
 ```
 
-This runs `bandit`, `pip-audit` and `gitleaks`. `gitleaks` is a standalone Go binary, not a Python package. Install it with `scoop install gitleaks` and **never** add it to `requirements.txt`.
+These are local Poe tasks declared in `pyproject.toml`:
+
+- `uv run poe check` runs `ruff check src` and `ruff format --check src`.
+- `uv run poe security` runs `pip-audit --local --skip-editable` and Bandit against `src/m_wave`.
+
+The current checks are wired up but are not yet clean. Ruff reports existing lint findings; the security run has reported dependency and Bandit findings. Review them rather than suppressing warnings wholesale or rewriting every broad exception handler automatically. See CR-015 and CR-056–CR-058 in `Cleanup_Refactor_Tracker.md` for the current triage. These checks run locally; automated GitHub CI is intentionally deferred to a later update.
+
+`security_checks/security_check.bat` remains in the repository as a legacy report wrapper and also runs Gitleaks. Gitleaks is not included in `uv run poe security`; CR-028 and CR-046 track the remaining decision about the wrapper and the security-check workflow.
+
+### Updating a dependency
+
+Installing a newer package directly into `.venv` with `uv pip install --upgrade` does not update the project's lockfile. A later `uv run` or `uv sync` can restore the version recorded in `uv.lock`. To make a package update persistent, update the lockfile and sync the environment:
+
+```powershell
+uv lock --upgrade-package PACKAGE_NAME
+uv sync --locked --all-groups
+```
+
+Review and commit the resulting `uv.lock` change. If the package is constrained by a dependency in `pyproject.toml`, update that constraint as appropriate before locking.
 
 ### Tests
 
-There is no test suite yet. Characterisation tests for compare, append and formatting are the next tooling step (CR-014). `pytest` and `pytest-cov` are already in the `dev` dependency group.
+There is not yet an established characterization test suite for compare, append and formatting (CR-014). `pytest` and `pytest-cov` are in the development dependency group; add and run tests with `uv run pytest` as the suite is built.
 
 ---
 
 ## Building the executable
 
-```bat
-.venv\Scripts\activate
-uv pip install pyinstaller
-pyinstaller wave.spec
+The development dependency group includes PyInstaller. From the project root, with the environment synchronized:
+
+```powershell
+uv run pyinstaller wave.spec
 ```
 
 The output goes to `dist/`. Ship large extras such as the demo video in `extras/` beside the exe, not inside the one-file build, because bundling them slows startup.
 
 **Release checklist**
 
-- [ ] Version bumped in `pyproject.toml` **and** `core/context.py` (both currently hard-code it; see CR-022)
+- [ ] Bump the package version in `pyproject.toml`; `AppContext` reads it from installed package metadata (`core/config/context.py`, CR-022)
 - [ ] `wave.spec` hidden imports match the current module names (CR-029)
+- [ ] Windows version information is generated from the package version and embedded in the executable (CR-029)
 - [ ] Bundled `mtl_config.json` reviewed; users told to reset their working copy if it changed
-- [ ] Security checks pass
+- [ ] Review local `uv run poe check` and `uv run poe security` results; resolve findings or document an approved rationale
 - [ ] Exe smoke-tested: one Compare and one Append on known inputs
 
 ---
 
 ## Adding a WavePack
 
-1. Create `src/m_wave/extensions/<name>/` with `gui.py` (subclass of `WavePackGUI`) and `controller.py` (subclass of `WavePackController`).
-2. Use the controller's `Reporter` for **all** output. Processing code must never import `tkinter` or `ttkbootstrap`; user prompts go through `reporter.notifier`.
-3. Register it in `core/gui.py`:
-
-   ```python
-   self.add_wavepack("My WavePack", MyWavePackGUI, "Short description.")
-   ```
-
-4. Mark it as development-only unless it has been validated.
+1. Create `src/m_wave/wavepacks/<name>/` with `gui.py`, `controller.py` and `processor.py`, following the shared interfaces in `core/wavepack/`.
+2. Use the WavePack's `Reporter` for **all** run output. Processing code should not import `tkinter` or `ttkbootstrap`; user prompts go through the reporting/notifier interface.
+3. Register the GUI frame in `core/ui/gui.py` using `add_wavepack(...)`. This registration is still coupled to the UI; a separate composition root is planned, not yet implemented.
+4. Mark the WavePack as development-only unless it has been separately validated.
 
 ---
 
@@ -302,8 +325,9 @@ The output goes to `dist/`. Ship large extras such as the demo video in `extras/
 | Excel errors, hangs or locked files | Close all MTL workbooks and check Task Manager for leftover `EXCEL.EXE` processes. |
 | CSV encoding errors | M-WAVE tries a fallback encoding and may write a `*_fixed.csv`. Otherwise re-save the file as **CSV UTF-8** from Excel. |
 | Import picks the wrong file | Import takes the newest `.xlsx` in Downloads. Clear old MTL downloads first (CR-039). |
-| `.venv` built against the wrong Python (`cp311` vs `cp314` wheels) | Delete `.venv` and recreate it with `uv venv --python 3.11 .venv`. |
-| `pip` can't find `gitleaks` | Remove it from `requirements.txt` and install it with Scoop. |
+| `.venv` built against the wrong Python (`cp311` vs `cp314` wheels) | Delete `.venv` and recreate it with `uv venv --python 3.11 --prompt m-wave .venv`, then run `uv sync --locked --all-groups`. |
+| A package upgrade disappears after `uv run` | `uv run` syncs the environment to the project lockfile. Use `uv lock --upgrade-package PACKAGE_NAME`, then `uv sync --locked --all-groups`; review and commit the `uv.lock` change. |
+| uv warns that hardlinks failed in a cloud-synced folder | Set `$env:UV_LINK_MODE = "copy"` in PowerShell before syncing, or use the setup script, which sets this for its own run. The warning is about the copy method, not a failed dependency install. |
 
 When reporting a bug, include the `logs/*_debug.log` from the session and the run's report folder.
 
@@ -311,26 +335,29 @@ When reporting a bug, include the `logs/*_debug.log` from the session and the ru
 
 ## Known limitations and roadmap
 
-Work on the `refactor/cleanup` branch is tracked in **`Cleanup_Refactor.md`** (IDs `CR-xxx` / `PW-xx`). The items users are most likely to notice:
+Work on the `refactor/cleanup` branch is tracked in **`Cleanup_Refactor_Tracker.md`** (IDs `CR-xxx` / `PW-xx`). The items users are most likely to notice:
 
 - Append's `Version` source can be out of date (CR-033), and the working config isn't refreshed on upgrade (CR-034).
 - Some ERRORED reports don't give a reason (CR-005, CR-035).
 - Closing during a run isn't handled cleanly yet, and Excel can be left running (CR-006, PW-09).
 - The file picker accepts only `.xlsx` (CR-041).
+- Local lint and security tools are configured but report findings that are still being triaged (CR-015, CR-056-CR-058); automated CI is deferred.
+- The PyInstaller spec still needs a Windows version resource generated from package metadata (CR-029).
 
-**Planned:** report names in the form `[TIMESTAMP][APPEND|COMPARE]_<custom name or filter>`, a reviewer sign-off block in the PDF (*Reviewed By / Review Date*), run provenance in the PDF (app version, config hash, input checksums), PI Web API as an input source, a lightweight version checker, a PySide6 GUI with a new launcher and WavePack layout, and a package restructure (`extensions/` → `wavepacks/`, `function/` → `operations/`).
+**Planned:** report names in the form `[TIMESTAMP][APPEND|COMPARE]_<custom name or filter>`, a reviewer sign-off block in the PDF (*Reviewed By / Review Date*), run provenance in the PDF (app version, config hash, input checksums), PI Web API as an input source, a lightweight version checker, and a PySide6 GUI with an updated launcher and WavePack layout. The package now uses `wavepacks/` and `operations/` in place of the previous `extensions/` and `function/` layout.
 
 ---
 
 ## Contributing
 
-- Branch from `dev`. Name branches `refactor/*`, `feature/*` or `fix/*`.
+- Branch from `dev` on the canonical Merck GitLab remote (`origin`); GitHub is a mirror for backup and access outside the company. Name branches `refactor/*`, `feature/*` or `fix/*`.
 - Keep changes to the PDF, report naming and the compare/append logic in **separate, reviewable PRs**. These outputs back validation records.
 - Log with lazy `%s` arguments, not f-strings: `debug.info("Loaded %s rows", n)`.
-- Run the security checks before you push.
+- Run `uv run poe check` and `uv run poe security` before pushing. Review the reported findings; do not suppress them wholesale. These checks are currently local, with CI automation deferred to a later update branch.
 - Update this README in the same PR as any change to structure, outputs or configuration.
 
 ---
 
 **Author / maintainer:** Raymond Comeau, MilliporeSigma Data Systems, Jaffrey NH
 © 2026 Merck KGaA, Darmstadt, Germany and/or its affiliates. Internal use only. See [LICENSE](./LICENSE). Built with the help of AI.
+
