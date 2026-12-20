@@ -1,0 +1,3 @@
+Name,pointtype,instrumenttag,Description,engunits
+USJA_EXP_PL12_TT101_PV,Float32,ED044.DRTSTDC.TT101_PV,Jacket temperature,degC
+USJA_EXP_PL12_XV103_CMD,Digital,ED044.DRTSTDC.XV103_CMD,,

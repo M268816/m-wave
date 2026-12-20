@@ -3,47 +3,58 @@
 # Author: Raymond Comeau, MilliporeSigma Data Systems Technician, Jaffrey NH
 # This tool was created with the help of AI.
 
-# stdlib
+"""
+The PDF document shell: page size, margins, header, "Page X of Y" footer.
+
+    PDFReportTemplate   base class every WavePack report subclasses
+    PDFReportBuilder    turns a template into a PDF file
+    PdfWriter           the Reporter's safe wrapper: a broken PDF never
+                        crashes a run (the journal already has the result)
+"""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-# third-party
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import BaseDocTemplate, Flowable, Frame, PageTemplate
 
-# local
+from m_wave.core.debug_log import DebugLog
 from m_wave.core.reporting.pdf.components import report_header
+from m_wave.core.reporting.pdf.formatting import format_datetime
 from m_wave.core.reporting.pdf.styles import FONT_BODY, ColorPalette, Sizing, TextStyles
-from m_wave.core.reporting.pdf.utils import PDFReportStatus, format_datetime
+from m_wave.core.reporting.status import RunStatus
 
 
-# Report data contract
 @dataclass
 class PDFReportTemplate:
     """
-    Basic PDFReport data contract. Contains data fields that every report carries,
-    regardless of which WavePack produced it.
+    The data and layout of one PDF summary. Every WavePack subclasses this:
 
-    A WavePack that needs to use a PDF report should subclass this as a template, for
-    example: MTLPDFTemplate
+        @dataclass
+        class CsvProfileReport(PDFReportTemplate):
+            row_count: int = 0
 
-    The template should add its own report fields and implement its own build_components()
+            def build_components(self, text_styles, width):
+                return [status_banner(...), ...]
 
-    A WavePack subclasses this, adds its own fields, and implements
-    ``build_components()``.
+    The WavePack fills in ``status`` and its own fields. The Reporter fills in
+    the identity fields (title, report ID, user, date) from the running report
+    just before the PDF is built, so WavePack code never copies them by hand.
     """
 
-    title: str
-    report_id: str
-    user: str
-    created_date: datetime
-    status: PDFReportStatus
-    subtitle: str | None = None
+    status: RunStatus = RunStatus.NONE
 
-    # Charts generated for this run, keyed by name. The builder turns these
-    # into flowables; nothing here needs file URLs, because ReportLab reads
-    # the files directly.
+    # Filled in by Reporter.finish_report()
+    title: str = ""
+    subtitle: str | None = None
+    report_id: str = ""
+    user: str = ""
+    created_date: datetime | None = None
+
+    # Charts generated for this run, keyed by name (ReportLab reads the files).
     chart_paths: dict[str, Path] = field(default_factory=dict)
 
     @property
@@ -58,12 +69,7 @@ class PDFReportTemplate:
     @property
     def status_message(self) -> str:
         """One sentence explaining the status. Override per report type."""
-        return {
-            PDFReportStatus.PASS: "The process completed with no findings.",
-            PDFReportStatus.FAIL: "Findings were recorded and should be reviewed.",
-            PDFReportStatus.ERRORED: "The process did not complete successfully.",
-            PDFReportStatus.NONE: "No result was recorded for this run.",
-        }[self.status]
+        return default_status_message(self.status)
 
     def build_components(
         self,
@@ -84,6 +90,15 @@ class PDFReportTemplate:
         )
 
 
+def default_status_message(status: RunStatus) -> str:
+    return {
+        RunStatus.PASS: "The process completed with no findings.",
+        RunStatus.FAIL: "Findings were recorded and should be reviewed.",
+        RunStatus.ERRORED: "The process did not complete successfully.",
+        RunStatus.NONE: "No result was recorded for this run.",
+    }[status]
+
+
 # Document Base
 class _ReportCanvas(Canvas):
     """
@@ -100,7 +115,7 @@ class _ReportCanvas(Canvas):
 
     def showPage(self) -> None:
         self._saved_pages.append(dict(self.__dict__))
-        self._startPage()
+        self._startPage()  # pyright: ignore[reportAttributeAccessIssue] - ReportLab internal
 
     def save(self) -> None:
         total = len(self._saved_pages)
@@ -121,9 +136,9 @@ class _ReportCanvas(Canvas):
             self.drawString(Sizing.MARGIN_LEFT, baseline, self._footer_left)
 
         self.drawRightString(
-            self._pagesize[0] - Sizing.MARGIN_RIGHT,
+            self._pagesize[0] - Sizing.MARGIN_RIGHT,  # pyright: ignore[reportAttributeAccessIssue]
             baseline,
-            f"Page {self._pageNumber} of {total}",
+            f"Page {self._pageNumber} of {total}",  # pyright: ignore[reportAttributeAccessIssue]
         )
 
         self.restoreState()
@@ -214,3 +229,19 @@ class PDFReportBuilder:
         )
 
         return output_path
+
+
+class PdfWriter:
+    def __init__(self, logo_path: Path | None = None) -> None:
+        self.builder = PDFReportBuilder(logo_path=logo_path)
+        self._debug = DebugLog()
+
+    def save(self, template: PDFReportTemplate, file_path: Path) -> Path | None:
+        """Build the PDF. Returns its path, or None (reason in the debug log)."""
+        try:
+            self.builder.build(template, file_path)
+        except Exception as error:  # noqa: BLE001 - a PDF failure must not end the run
+            self._debug.error("The PDF could not be built: %s", file_path, error=error)
+            return None
+        self._debug.info("PDF saved: %s (%s)", file_path, template.status.label)
+        return file_path

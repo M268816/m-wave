@@ -1,0 +1,4 @@
+Tag Name,Address,Data Type,Respect Data Type,Client Access,Scan Rate,Description
+TT101_PV,40001,Float,1,RO,100,Jacket temperature
+PT102_PV,40003,Long,1,RO,100,Vessel pressure
+XV103_CMD,00010,Boolean,1,R/W,100,

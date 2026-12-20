@@ -25,22 +25,17 @@ Reporter lists them all again at the end of the journal.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from m_wave.core.reporting.journal import Journal
-
-
-# stdlib
 import csv
 import shutil
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-# local
-from m_wave.core.reporting.debug_log import DebugLog
+from m_wave.core.debug_log import DebugLog
+
+if TYPE_CHECKING:
+    from m_wave.core.reporting.journal import Journal
 
 
 @dataclass
@@ -60,7 +55,7 @@ class Artifacts:
     Saves comparison files into the current run's artifacts folder.
 
     The Reporter calls ``start`` when a run starts and ``finish`` when it ends.
-    Your processor only uses the save methods.
+    WavePack logic only uses the save methods.
     """
 
     def __init__(self, journal: Journal) -> None:
@@ -143,13 +138,24 @@ class Artifacts:
         self._remember(path, description)
         return path
 
+    def rename(self, old_path: Path, new_filename: str, description: str) -> Path:
+        """Rename a saved artifact and keep the saved list (and the PDF) honest."""
+        new_path = self._artifact_path(new_filename)
+        old_path.rename(new_path)
+        for artifact in self.saved:
+            if artifact.path == old_path:
+                artifact.path = new_path
+                artifact.description = description
+        self.journal.info(f"Renamed artifact: {old_path.name} -> {new_filename}")
+        return new_path
+
     # -------------------------------------------------------------------------
     # Helpers
     # -------------------------------------------------------------------------
     def _folder(self) -> Path:
         if self.folder is None:
             raise RuntimeError(
-                "No run has started. Call reporter.start_run() before saving artifacts."
+                "No report is running. Artifacts can only be saved during a run."
             )
         self.folder.mkdir(parents=True, exist_ok=True)
         return self.folder

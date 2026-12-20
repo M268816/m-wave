@@ -1,0 +1,23 @@
+CSV PROFILE - INSTRUCTIONS
+==========================
+
+What it does
+  Reads one CSV file and reports, for every column, how many cells are blank,
+  how many distinct values there are, and the longest value. It also checks
+  that one "key" column has no blank and no duplicate values.
+
+Steps
+  1. Pick file: choose the CSV.
+  2. Key column (optional): the column that should be unique. Leave it blank
+     to use the first column.
+  3. Click Profile.
+
+Results
+  PASS  every key is present and unique
+  FAIL  duplicate keys, blank keys or empty columns were found
+
+  The report folder holds summary.pdf, journal.log and the generated CSVs
+  (column_profile.csv, and duplicate_keys.csv when there are duplicates).
+
+Large files
+  Above 100,000 rows you are asked whether to continue before profiling.

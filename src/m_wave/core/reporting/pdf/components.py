@@ -3,11 +3,12 @@
 # Author: Raymond Comeau, MilliporeSigma Data Systems Technician, Jaffrey NH
 # This tool was created with the help of AI.
 
-# stdlib
+from __future__ import annotations
+
 from collections.abc import Sequence
 from pathlib import Path
+from xml.sax.saxutils import escape
 
-# third-party
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
@@ -15,6 +16,7 @@ from reportlab.platypus import (
     Flowable,
     HRFlowable,
     Image,
+    KeepTogether,
     PageBreakIfNotEmpty,
     Paragraph,
     Spacer,
@@ -22,9 +24,14 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-# local
-from m_wave.core.reporting.pdf.styles import ColorPalette, Sizing, TextStyles
-from m_wave.core.reporting.pdf.utils import PDFReportStatus
+from m_wave.core.reporting.issues import ReportIssue
+from m_wave.core.reporting.pdf.styles import (
+    ColorPalette,
+    Sizing,
+    TextStyles,
+    status_colors,
+)
+from m_wave.core.reporting.status import RunStatus
 
 # ---------------------------------------------------------------------------
 # Reusable layout components
@@ -87,16 +94,16 @@ def report_header(
     The report masthead: title, optional subtitle, metadata lines, and the
     accent rule that closes the block.
     """
-    block: list[Flowable] = [Paragraph(title, text_styles.title)]
+    block: list[Flowable] = [Paragraph(escape(title), text_styles.title)]
 
     if subtitle:
         block.append(Spacer(1, 5))
-        block.append(Paragraph(subtitle, text_styles.subtitle))
+        block.append(Paragraph(escape(subtitle), text_styles.subtitle))
 
     if metadata:
         block.append(Spacer(1, 15))
         for label, value in metadata:
-            block.append(Paragraph(f"{label}: {value}", text_styles.metadata))
+            block.append(Paragraph(escape(f"{label}: {value}"), text_styles.metadata))
 
     if logo_path is not None and logo_path.exists():
         logo = _scaled_image(logo_path, target_width=32 * mm)
@@ -138,22 +145,21 @@ def report_header(
 
 def status_banner(
     text_styles: TextStyles,
-    status: PDFReportStatus,
+    status: RunStatus,
     message: str,
     width: float,
 ) -> Flowable:
-    """
-    The PASS / FAIL / WARNING panel.
-    """
+    """The PASS / FAIL / ERRORED panel at the top of every report."""
+    palette = status_colors(status)
     label_style = ParagraphStyle(
         name=f"StatusLabel-{status.value}",
         parent=text_styles.status_label,
-        textColor=status.text,
+        textColor=palette.text,
     )
     body_style = ParagraphStyle(
         name=f"StatusBody-{status.value}",
         parent=text_styles.status_body,
-        textColor=status.text,
+        textColor=palette.text,
     )
 
     content = [
@@ -162,7 +168,7 @@ def status_banner(
         Paragraph(message, body_style),
     ]
 
-    return _bar_panel(content, width, status.fill, status.edge)
+    return _bar_panel(content, width, palette.fill, palette.edge)
 
 
 def data_metric_grid(
@@ -310,7 +316,8 @@ def data_table(
                     if index in right_aligned
                     else text_styles.cell
                 )
-                cells.append(Paragraph(str(value), style))
+                # escape(): ReportLab reads < > & as markup; data may contain them.
+                cells.append(Paragraph(escape(str(value)), style))
         body_rows.append(cells)
 
     table = Table(
@@ -409,3 +416,65 @@ def _scaled_image(path: Path, target_width: float) -> Image:
 def chart_image(path: Path, width: float) -> Flowable:
     """Embed a generated chart, scaled to the frame width."""
     return _scaled_image(path, target_width=width)
+
+
+def issue_table_section(
+    text_styles: TextStyles,
+    issues: Sequence[ReportIssue],
+    width: float,
+    heading: str = "Findings",
+    no_issues_text: str = "No problems were found.",
+) -> list[Flowable]:
+    """
+    The standard findings table: Check | What was found | Severity.
+    Every WavePack uses this, so every PDF lists problems the same way.
+    """
+    title = section_heading(text_styles, heading)
+    if not issues:
+        return [
+            Spacer(1, Sizing.GAP_HEADING),
+            KeepTogether(
+                [title, Spacer(1, 10), empty_state(text_styles, no_issues_text)]
+            ),
+        ]
+
+    rows = [
+        [
+            issue.check,
+            issue.detail,
+            Paragraph(issue.severity.label, text_styles.severity_style(issue.severity)),
+        ]
+        for issue in issues
+    ]
+    table = data_table(
+        text_styles,
+        headers=["Check", "What was found", "Severity"],
+        rows=rows,
+        width=width,
+        column_ratios=[1.8, 4.2, 1.0],
+    )
+    return [Spacer(1, Sizing.GAP_HEADING), title, Spacer(1, 10), table]
+
+
+def file_table_section(
+    text_styles: TextStyles,
+    files: Sequence[tuple[str, str]],
+    width: float,
+    heading: str = "Generated Files",
+) -> list[Flowable]:
+    """A table of (file name, what it contains). Empty list when there are none."""
+    if not files:
+        return []
+    table = data_table(
+        text_styles,
+        headers=["File", "What it contains"],
+        rows=[[name, description] for name, description in files],
+        width=width,
+        column_ratios=[2.2, 4.0],
+    )
+    return [
+        Spacer(1, Sizing.GAP_HEADING),
+        section_heading(text_styles, heading),
+        Spacer(1, 10),
+        table,
+    ]

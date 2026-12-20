@@ -1,41 +1,49 @@
+MTL/CMD COMPARISON - INSTRUCTIONS
+=================================
 
-First
-    - Be sure to have all Excel instances closed. This application uses its own
-      instances of excel to format any appended data without disturbing any formatting
-      or settings.
+Before you start
+    - Save any changes to the MTL/CMD workbook first. M-WAVE reads the saved
+      file directly, so Compare does not need Excel at all.
 
-    - This tool has only guaranteed compatibility with the posted MTL version in the
-      configuration section.
+    - Append writes its copy through a hidden Excel, so that every text box
+      and template element of the MTL is kept. Close the MTL in Excel before
+      running Append.
 
-Setup
-    - Using PI Builder, pull information from the data historian and save the data as a
-      comma separated value file.
+    - Export the data from PI Builder and save it as a CSV file
+      (CSV UTF-8 gives the best results; use Excel's "Save As" to change it).
 
-    - File types can be changed with the "Save As" dialog box.
+Steps
+    1. MTL/CMD workbook: click "Pick file", or click "Import" to download the
+       current effective MTL/CMD from ManGo. Sign in to ManGo if the browser
+       asks. The revision is read from the workbook and shown on screen.
 
-    - Although not necessary, having the data set cleaned at this stage will have the
-      best results. Otherwise, the app will do it's best to clean and filter the data
-      during processing.
+    2. PI Builder CSV: click "Pick file" and choose your export.
 
-Instructions
-    1. Use the "Pick file" buttons to select a local version of the MTL/CMD and your
-      exported PI Builder information.
+    3. MTL/CMD table: choose the table the CSV belongs to.
 
-    2. Use the "Filter" input box if you need to filter for specific data objects. For
-       example, filtering for "_LOC_" will help the system remove any unwanted objects
-       that may be named "_LOCobject_".
+    4. Check security strings: choose Yes to compare security strings
+       permission by permission and against the security matrix. If you choose
+       No, security columns are left out and must be reviewed by hand.
 
-        2.1. WHEN APPENDING DATA - NOT ENTERING FILTERS WILL HAVE THE BEST RESULTS.
+    5. Filter (Compare only, optional): a PI Builder style mask, for example
+       "*TIC-101*". Only matching records are compared. Append always uses the
+       whole CSV and ignores the filter.
 
-    3. Select the table that the information will be appended or compared to.
+    6. Choose Compare or Append and click "Run". The Journal shows each step.
 
-    4. Select your process type with the radio buttons located next to the progress bar,
-       then click the "Process" button to start.
+    7. When the result pop-up appears, open the report folder it names.
 
-    5. The application will try to catch any errors and either display or prompt any
-       exceptions found in the text display or pop-ups.
+Results
+    PASS     the data matched (Compare), or the copy was written and verified (Append)
+    FAIL     differences were found, or the append was stopped before writing
+    ERRORED  the run could not finish; the PDF says why
 
-    6. Logs of the process will be available when the process completes inside of a
-       folder that will be formatted with the date, time, and any filters used.
+The report folder
+    reports/(<date and time>)_<title>/
+        summary.pdf    the summary for reviewers
+        journal.log    every step of the run
+        artifacts/     CSV files with every difference, and the appended copy
 
-       6.1. example: ../<REPORTS>/<DATETIME>_(<FILTER>)
+Append never changes the original MTL/CMD. It writes a copy in the
+artifacts folder named <document>_v<version>_appended.xlsx. A copy named
+..._UNVERIFIED_DO_NOT_USE.xlsx failed the final check and must not be used.

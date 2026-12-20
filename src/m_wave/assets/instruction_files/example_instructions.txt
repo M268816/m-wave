@@ -1,4 +1,0 @@
-1. Make an app.
-2. Attempt to validate.
-3. ???
-4. Profit

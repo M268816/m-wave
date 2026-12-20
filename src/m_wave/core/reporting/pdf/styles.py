@@ -3,12 +3,17 @@
 # Author: Raymond Comeau, MilliporeSigma Data Systems Technician, Jaffrey NH
 # This tool was created with the help of AI.
 
-# third-party
+from __future__ import annotations
+
+from dataclasses import dataclass
+
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+
+from m_wave.core.reporting.status import RunStatus
 
 # Fonts
 ### Base-14 fonts are embedded in every PDF reader, need no font files, and
@@ -233,10 +238,35 @@ class TextStyles:
         )
 
     def severity_style(self, severity: str) -> ParagraphStyle:
-        """Map a severity string onto the matching cell style."""
-        key = (severity or "").strip().lower()
+        """Map a severity (a Severity enum or its text) onto a cell style."""
+        key = str(getattr(severity, "value", severity) or "").strip().lower()
         if key in {"error", "fail", "critical"}:
             return self.cell_error
         if key in {"warning", "warn", "review"}:
             return self.cell_warning
         return self.cell
+
+
+@dataclass(frozen=True)
+class StatusColors:
+    fill: colors.Color
+    edge: colors.Color
+    text: colors.Color
+
+
+def status_colors(status: RunStatus) -> StatusColors:
+    """The banner colors for a run status."""
+    return {
+        RunStatus.PASS: StatusColors(
+            ColorPalette.PASS_FILL, ColorPalette.PASS_EDGE, ColorPalette.PASS_TEXT
+        ),
+        RunStatus.FAIL: StatusColors(
+            ColorPalette.FAIL_FILL, ColorPalette.FAIL_EDGE, ColorPalette.FAIL_TEXT
+        ),
+        RunStatus.ERRORED: StatusColors(
+            ColorPalette.WARN_FILL, ColorPalette.WARN_EDGE, ColorPalette.WARN_TEXT
+        ),
+        RunStatus.NONE: StatusColors(
+            ColorPalette.PANEL, ColorPalette.NOTE_EDGE, ColorPalette.SLATE
+        ),
+    }[status]

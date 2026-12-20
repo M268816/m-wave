@@ -4,79 +4,75 @@
 # This tool was created with the help of AI.
 
 """
-Reporter: the one object a WavePack uses for all of its reporting.
+Reporter: the one object WavePack logic uses for all of its reporting.
 
-The Reporter OWNS one of each reporting part (composition) and does nothing
-else except start and finish runs:
+    reporter.journal     Journal     technical record for reviewers (journal.log)
+    reporter.artifacts   Artifacts   evidence files (CSVs, copies) in artifacts/
+    reporter.notifier    Notifier    progress, pop-ups and questions for the user
+    reporter.debug       DebugLog    detail only a developer needs
+    reporter.report      ReportInfo  title, ID, user, start time and folder of
+                                     the run in progress (None between runs)
 
-    reporter.debug      DebugLog      -> for development and bug catching
-    reporter.journal    Journal       -> for technical reviewers
-    reporter.artifacts  Artifacts     -> handles comparison files for technical review
-    reporter.pdf        PdfReport     -> handles the non-technical review report
-    reporter.notifier   Notifier      -> modal notifications for the user
-    reporter.report     ReportRequest -> title, subtitle, ID, folder and start time of
-                                         the current run
-
-Example run: (Instanced in a WavePack controller):
-
-    reporter.start_report("Example Comparison")
-    try:
-        pdf_template = processor.run(request)   # writes journal, artifacts, ...
-        reporter.finish_report(pdf_template)    # saves the PDF, closes the journal
-    except Exception as error:
-        reporter.finish_report_with_error(error)   # ERRORED PDF, traceback to DebugLog
+You rarely call ``start_report`` / ``finish_report`` yourself:
+``run_with_report`` in report_run.py does it around your logic function.
 
 Report folder:
     reports/
-        (<timestamp>)_<name>/
+        (<timestamp>)_<title>/
             journal.log      technical journal
             summary.pdf      non-technical summary
-            artifacts/       comparison files or other process artifacts
-
-Keep this class small. If a method here grows past ~10 lines, that work
-probably belongs in one of the parts above.
+            artifacts/       evidence files
 """
 
 from __future__ import annotations
 
-# stdlib
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-# local
-from m_wave.core.config.context import USER
-from m_wave.core.config.paths import PATHS
+from m_wave.core.app_info import (
+    APP_VERSION,
+    CURRENT_USER,
+    display_datetime,
+    file_timestamp,
+    now_local,
+)
+from m_wave.core.debug_log import DebugLog
+from m_wave.core.events import EventQueue
+from m_wave.core.notifier import Notifier
 from m_wave.core.reporting.artifacts import Artifacts
-from m_wave.core.reporting.debug_log import DebugLog
 from m_wave.core.reporting.journal import Journal
-from m_wave.core.reporting.notifier import NotificationScheduler, Notifier
-from m_wave.core.reporting.pdf.builder import PDFReportTemplate
-from m_wave.core.reporting.pdf.report import ErrorPdfTemplate, PdfReport
-from m_wave.core.reporting.pdf.utils import PDFReportStatus
-from m_wave.core.utils import DATETIME_FORMAT, DATETIME_FORMAT_MERCK
-
-if TYPE_CHECKING:
-    import ttkbootstrap as tkb
-    from ttkbootstrap.widgets.scrolled import ScrolledText
+from m_wave.core.reporting.pdf.builder import PDFReportTemplate, PdfWriter
+from m_wave.core.reporting.status import RunStatus
 
 JOURNAL_FILENAME = "journal.log"
 PDF_FILENAME = "summary.pdf"
 ARTIFACTS_FOLDER = "artifacts"
 
+_WINDOWS_INVALID_NAME_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+MAX_TITLE_LENGTH = 80  # keeps nested artifact paths under Windows' 260 characters
 
-@dataclass
-class ReportRequest:
+
+def safe_filename(text: str, max_length: int = MAX_TITLE_LENGTH) -> str:
     """
-    Report information payload.
-    Use this to fill in a PDF template.
+    Make ``text`` usable as one Windows file or folder name: invalid characters
+    become '-', spaces become '_', trailing dots and spaces are removed, and
+    the result is cut to ``max_length``.
     """
+    cleaned = _WINDOWS_INVALID_NAME_CHARACTERS.sub("-", text.strip()).replace(" ", "_")
+    cleaned = cleaned[:max_length].rstrip(". _")
+    return cleaned or "Not_Named"
+
+
+@dataclass(frozen=True)
+class ReportInfo:
+    """Who, what and where for the run in progress."""
 
     title: str
     subtitle: str
-    id: str  # also the run folder name, shown on the PDF
+    id: str  # also the report folder name
     user: str
     started_at: datetime
     folder: Path
@@ -93,135 +89,86 @@ class ReportRequest:
     def artifacts_folder(self) -> Path:
         return self.folder / ARTIFACTS_FOLDER
 
-    @classmethod
-    def create(cls, title: str, subtitle: str, output_dir: Path) -> ReportRequest:
-        """Make the ReportRequest and its output folder."""
-        title = title.strip() or "Not Named"
-        started_at = datetime.now().astimezone()
-        safe_title = (
-            title.replace(" ", "_")
-            .replace("*", "")
-            .replace("/", "-")
-            .replace("\\", "-")
-        )
-        run_id = f"({started_at.strftime(DATETIME_FORMAT)})_{safe_title}"
-
-        folder = output_dir / run_id
-        folder.mkdir(parents=True, exist_ok=True)
-        return cls(title, subtitle, run_id, USER, started_at, folder)
-
 
 class Reporter:
     def __init__(
-        self,
-        window: tkb.Window | None,
-        logo_path: Path | None = None,
-        notification_scheduler: NotificationScheduler | None = None,
+        self, event_queue: EventQueue | None = None, logo_path: Path | None = None
     ) -> None:
+        """
+        Without an ``event_queue`` (tests, scripts) everything still works:
+        journal.log and the PDF are written; pop-ups only reach the DebugLog.
+        """
         self.debug = DebugLog()
-        self.journal = Journal()
+        self.journal = Journal(event_queue)
         self.artifacts = Artifacts(self.journal)
-        self.pdf = PdfReport(logo_path=logo_path)
-        self.notifier = Notifier(window, self.journal, notification_scheduler)
+        self.notifier = Notifier(event_queue, self.journal)
+        self.report: ReportInfo | None = None
+        self._pdf_writer = PdfWriter(logo_path=logo_path)
+        self._started_seconds = 0.0
 
-        self.report: ReportRequest | None = None
-        self._report_duration = 0.0  # for the run duration
+    @property
+    def current_report(self) -> ReportInfo:
+        """The running report. Raises if called outside a run (a coding mistake)."""
+        if self.report is None:
+            raise RuntimeError("No report is running.")
+        return self.report
 
-    def display_journal_to(
-        self, text_box: ScrolledText, show_time: bool, show_level: bool
-    ) -> None:
-        """
-        Display the journal lines in a GUI text box. (ScrolledText)
-        Call from the main thread.
-        """
-        self.journal.display_to(text_box, show_time, show_level)
-
-    def start_report(
-        self, title: str, subtitle: str, output_dir: Path | None = None
-    ) -> ReportRequest:
-        """
-        Create the report folder, open journal.log and write the run header.
-        """
+    # ------------------------------------------------------------------
+    def start_report(self, title: str, subtitle: str, reports_dir: Path) -> ReportInfo:
+        """Create the report folder, open journal.log and write the header."""
         if self.report is not None:
-            self.debug.warning(
-                "start_report() called while report:'%s' was still open.",
-                self.report.id,
-            )
+            self.debug.warning("A report was still open: %s", self.report.id)
             self._close_report()
 
-        self.report = ReportRequest.create(
-            title, subtitle, output_dir or PATHS.reports_dir
+        title = title.strip() or "Not Named"
+        started_at = now_local()
+        report_id = f"({file_timestamp(started_at)})_{safe_filename(title)}"
+        folder = reports_dir / report_id
+        folder.mkdir(parents=True, exist_ok=True)
+        self.report = ReportInfo(
+            title, subtitle, report_id, CURRENT_USER, started_at, folder
         )
-        self._report_duration = time.perf_counter()
 
+        self._started_seconds = time.perf_counter()
+        DebugLog.set_run_id(report_id)
         self.journal.open_file(self.report.journal_path)
         self.artifacts.start(self.report.artifacts_folder)
-        self.debug.info("===== REPORT STARTED: %s =====", self.report.id)
+        self.debug.info("===== REPORT STARTED: %s =====", report_id)
 
-        self.journal.title(self.report.title)
-        self.journal.info(f"Report ID:   {self.report.id}")
-        self.journal.info(f"User:     {self.report.user}")
-        self.journal.info(
-            f"Started:  {self.report.started_at.strftime(DATETIME_FORMAT_MERCK)}"
-        )
-        self.journal.info(f"Folder:   {self.report.folder}")
+        self.journal.title(title)
+        self.journal.info(f"Report ID: {report_id}")
+        self.journal.info(f"User:      {CURRENT_USER}")
+        self.journal.info(f"Version:   M-WAVE {APP_VERSION}")
+        self.journal.info(f"Started:   {display_datetime(started_at)}")
+        self.journal.info(f"Folder:    {folder}")
         self.journal.divider()
         return self.report
 
-    def finish_report(self, pdf_template: PDFReportTemplate) -> Path | None:
-        """
-        The report run completed. Save the PDF from ``pdf_template``, write the run
-        footer, close journal.log. Returns the PDF path (None if the PDF failed).
-        """
-        if self.report is None:
-            self.debug.warning("finish_report() called, but no run was started.")
-            return None
+    def finish_report(self, template: PDFReportTemplate) -> Path | None:
+        """Save the PDF, write the footer, close journal.log. Returns the PDF path."""
+        report = self.current_report
+        template.title = report.title
+        template.subtitle = report.subtitle
+        template.report_id = report.id
+        template.user = report.user
+        template.created_date = report.started_at
 
-        pdf_path = self.pdf.save(pdf_template, self.report.pdf_path)
-        self._write_footer(pdf_template.status, pdf_path)
+        pdf_path = self._pdf_writer.save(template, report.pdf_path)
+        self._write_footer(template.status, pdf_path)
         self._close_report()
         return pdf_path
 
-    def finish_report_with_error(self, error: BaseException) -> Path | None:
-        """
-        The run stopped with an error. Write the traceback to the DebugLog, a short
-        explanation to the journal, save an ERRORED PDF, close journal.log.
-        Call this from inside an ``except`` block.
-        """
-        self.debug.error("Run stopped by an error", error=error)
-        if self.report is None:
-            return None  # the error happened before start_report() finished
-
-        error_text = f"{type(error).__name__}: {error}"
-        self.journal.error_banner("Run stopped by an error")
-        self.journal.error(error_text)
-        self.journal.error("The full traceback is in the debug log.")
-
-        template = ErrorPdfTemplate(
-            title=self.report.title,
-            report_id=self.report.id,
-            user=self.report.user,
-            created_date=self.report.started_at,
-            status=PDFReportStatus.ERRORED,
-            error_text=error_text,
-        )
-
-        pdf_path = self.pdf.save(template, self.report.pdf_path)
-        self._write_footer(PDFReportStatus.ERRORED, pdf_path)
-        self._close_report()
-        return pdf_path
-
-    def _write_footer(self, status: PDFReportStatus, pdf_path: Path | None) -> None:
-        seconds = time.perf_counter() - self._report_duration
-
+    # ------------------------------------------------------------------
+    def _write_footer(self, status: RunStatus, pdf_path: Path | None) -> None:
+        seconds = time.perf_counter() - self._started_seconds
         self.journal.divider()
         self.journal.heading("Report finished")
-        self.journal.info(f"Result:   {status.label}")
+        self.journal.info(f"Result:    {status.label}")
         if pdf_path is not None:
-            self.journal.info(f"Summary:  {pdf_path.name}")
+            self.journal.info(f"Summary:   {pdf_path.name}")
         else:
             self.journal.error(
-                "Summary:  the PDF could not be created (see debug log)."
+                "Summary:   the PDF could not be created (see debug log)."
             )
 
         if self.artifacts.saved:
@@ -230,8 +177,7 @@ class Reporter:
                 self.journal.info(f"  - {artifact.name}: {artifact.description}")
         else:
             self.journal.info("Artifacts: none")
-
-        self.journal.info(f"Duration: {seconds:.1f} s")
+        self.journal.info(f"Duration:  {seconds:.1f} s")
         self.journal.divider()
 
     def _close_report(self) -> None:
@@ -240,3 +186,4 @@ class Reporter:
         self.journal.close_file()
         self.artifacts.finish()
         self.report = None
+        DebugLog.set_run_id(None)

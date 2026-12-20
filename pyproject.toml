@@ -1,6 +1,6 @@
 [project]
 name = "m-wave"
-version = "1.4.8"
+version = "2.0.0"
 description = "An application that helps Jaffrey PI developers with configurations."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,15 +25,15 @@ dependencies = [
   "openpyxl>=3.1.5",
   "pandas>=2.2.0",
   "pillow>=13.0.0",
-  "ttkbootstrap>=2.1.0",
-  "xlwings>=0.31.0",
-  "datacompy>=1.1.0",
+  "xlwings>=0.31.0",  # only to write the Append copy (keeps text boxes etc.)
   "pywin32>=306; platform_system == 'Windows'",
+  "datacompy>=1.1.0",
   "reportlab>=5.0.1",
+  "flet[desktop]>=1.0,<2",
 ]
 
 [project.scripts]
-m-wave = "m_wave.__main__:main"
+m-wave = "m_wave.app:main"
 
 [project.urls]
 "Bug Tracker" = "https://gitlab-ce.merckgroup.com/jaffreydatasystems/m-wave/-/issues"
@@ -50,6 +50,9 @@ dev = [
   "ruff>=0.17.0",
   "poethepoet>=0.49.0",
   "setuptools>=84.1.0",
+  "pyright>=1.1.400",
+  "pandas-stubs>=2.2.0",  # pandas types for pyright
+  "flet[cli,web]>=1.0,<2",
 ]
 
 [build-system]
@@ -70,9 +73,15 @@ format = "ruff format src"
 format-check = "ruff format --check src"
 security-audit = "pip-audit --local --skip-editable"
 security-bandit = "bandit -r src/m_wave"
+# Pyright catches attribute errors Ruff cannot see (it found three crashers
+# in v1.4.8), so it is part of "check".
+typecheck = "pyright src/m_wave"
+test = "pytest"
+# The one-file exe (Flet client included); see setup/build_exe.py
+build-exe = "python setup/build_exe.py"
 
 [tool.poe.tasks.check]
-sequence = ["lint", "format-check"]
+sequence = ["lint", "format-check", "typecheck", "test"]
 
 [tool.poe.tasks.security]
 sequence = ["security-audit", "security-bandit"]
@@ -88,6 +97,15 @@ where = ["src"]
 m_wave = [
   "assets/**/*",
 ]
+
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
 
 [tool.uv]
 package = true
