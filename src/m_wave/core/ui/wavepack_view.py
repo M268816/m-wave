@@ -63,6 +63,7 @@ from m_wave.core.reporting.report_run import RunOutcome, run_with_report
 from m_wave.core.reporting.reporter import Reporter
 from m_wave.core.reporting.status import RunStatus
 from m_wave.core.task_runner import TaskResult
+from m_wave.core.ui.busy_indicator import BusyIndicator
 from m_wave.core.ui.dialogs import Dialogs
 from m_wave.core.ui.journal_panel import JournalPanel
 from m_wave.core.ui.theme import SPACING
@@ -93,6 +94,7 @@ class WavePackView:
         # Shared controls every view uses. Place them in build().
         self.journal_panel = JournalPanel(self.preferences)
         self.progress_bar = ft.ProgressBar(value=0, expand=True, bar_height=6)
+        self.busy_indicator = BusyIndicator(page)
         self.status_text = ft.Text("Ready.", expand=True, no_wrap=False)
         self.run_buttons: list[Any] = []  # disabled while a task runs
 
@@ -125,6 +127,7 @@ class WavePackView:
                 padding=ft.Padding.symmetric(horizontal=SPACING * 2, vertical=SPACING),
                 content=ft.Row(
                     [
+                        self.busy_indicator.control,
                         ft.Column(
                             [self.status_text, self.progress_bar],
                             spacing=SPACING // 2,
@@ -254,6 +257,9 @@ class WavePackView:
             button.disabled = busy
         # value=None is Flet's "indeterminate" (moving) bar.
         self.progress_bar.value = None if busy else 0
+        if not busy:
+            self.busy_indicator.stop()
+        self.page.update()
 
     # ------------------------------------------------------------------
     # Called by the EventPump (event loop)
@@ -267,6 +273,8 @@ class WavePackView:
         else:
             self.status_text.value = f"{event.message} ({event.percent:.0f}%)"
             self.progress_bar.value = max(0.0, min(event.percent / 100, 1.0))
+            if self.is_busy:
+                self.busy_indicator.start()
 
     def write_line(self, text: str) -> None:
         """A screen-only message in the journal panel (not saved anywhere)."""

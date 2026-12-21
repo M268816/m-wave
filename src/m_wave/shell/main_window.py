@@ -88,9 +88,11 @@ class MainWindow:
         page.title = f"{APP_FULL_NAME} | Launcher"
         page.padding = SPACING * 2
         page.on_error = self._on_page_error
-        icon_path = self._app_paths.images_dir / WINDOW_ICON_NAME
+        icon_path = (self._app_paths.images_dir / WINDOW_ICON_NAME).resolve()
         if icon_path.exists():
-            page.window.icon = str(icon_path)
+            page.window.icon = os.path.abspath(icon_path)
+        else:
+            self._debug.warning("Window icon not found %s", icon_path)
 
         # The close guard: the window asks us (on_event CLOSE) instead of closing.
         page.window.prevent_close = True
@@ -180,10 +182,11 @@ class MainWindow:
         title = self.page.title or APP_FULL_NAME
         self.page.appbar = ft.AppBar(
             title=ft.Text(title.replace(f"{APP_FULL_NAME} | ", ""), size=18),
-            leading=ft.Container(
-                ft.Text("λ", size=22, weight=ft.FontWeight.BOLD),
-                alignment=ft.Alignment.CENTER,
-            ),
+            # leading=ft.Container(
+            #     ft.Text("λ", size=22, weight=ft.FontWeight.BOLD),
+            #     alignment=ft.Alignment.CENTER,
+            # ),
+            leading=ft.Image(src=str(self._app_paths.logo_ts_path)),
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             actions=actions,
             actions_padding=ft.Padding.only(right=SPACING),

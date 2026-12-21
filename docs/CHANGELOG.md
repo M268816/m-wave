@@ -6,7 +6,26 @@
   help coworkers change the tool: the code map, the rules that must not
   break (Append writes through Excel only), tooling, recipes and pitfalls.
 
-## 2.0.0 (20 Dec 2026): Compare without Excel
+## 2.0.0-rc.1 (21 Dec 2026): Compare without Excel
+- uv run poe build-exe does not build one-file executables, instead building
+  will use the folder option to help with startup times.
+- Added a rotating lambda symbol to help communicate the app has not stalled
+  when the progress bar is using incremental states.
+- Append process for the MTL is now more lienient on the column selection in
+  the pi builder csv. It will truncate the CSV columns and align them to the 
+  MTL instead of ending the run with an error. The run will still error if the
+  pi builder csv is missing MTL columns.
+- Fixed a bug that would not update the UI after a new MTL/CMD was selected 
+  using the file picker. It looked the the app was doing nothing while it was
+  actually running in the background.
+- Fixed a bug that could result in the chosen MTL not being used as the document
+  for the process if the MTL selection changed during a revision read.
+- Changed MTL options layout.
+- Updated notification dialog text sizes.
+- Theme spacing 8 -> 4
+- added main.py so that flet can run a hot reload session. (use in active venv)
+
+## 2.0.0-rc.0 (20 Dec 2026): Compare without Excel
 
 Every READ of an MTL workbook now uses openpyxl on the saved file. Compare no
 longer starts a hidden Excel at all. Append still writes its copy through

@@ -28,7 +28,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = PROJECT_ROOT / "src" / "m_wave"
 ASSETS_DIR = PACKAGE_DIR / "assets"
-ICON_PATH = ASSETS_DIR / "images" / "logo.ico"
+ICON_PATH = (ASSETS_DIR / "images" / "logo.ico").resolve()
 
 # Too big to put inside the exe; shipped next to it in extras/ instead.
 EXCLUDED_ASSETS = {"mtl_process_demo.mp4"}
@@ -58,6 +58,7 @@ def main() -> int:
     command = [
         "flet",
         "pack",
+        "-D",
         str(PACKAGE_DIR / "__main__.py"),
         "--name",
         "m-wave",

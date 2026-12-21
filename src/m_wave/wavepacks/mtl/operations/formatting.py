@@ -93,8 +93,14 @@ def conform_columns(
     * MTL columns the CSV does not have stop the run: they cannot be compared.
     """
     journal = reporter.journal
-    mtl = mtl.drop(columns=[VERSION_COLUMN], errors="ignore")
-    pi_builder = pi_builder.drop(columns=[VERSION_COLUMN], errors="ignore")
+    mtl_only = [col for col in table.worksheet.mtl_only_columns if col in mtl.columns]
+    if mtl_only:
+        journal.info(
+            f"MTL-only columns that shall not be compared: {', '.join(mtl_only)}"
+        )
+
+    mtl = mtl.drop(columns=mtl_only)
+    pi_builder = pi_builder.drop(columns=mtl_only, errors="ignore")
     pi_builder = _add_classic_gxp_columns(pi_builder, table, reporter)
 
     if list(mtl.columns) == list(pi_builder.columns) and (

@@ -69,6 +69,7 @@ class WorksheetInfo:
     # not matter for the comparison. They are removed before comparing.
     has_permeable_permissions: bool
     permeable_permission_values: tuple[str, ...]
+    mtl_only_columns: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -227,6 +228,7 @@ def _parse_worksheet(name: str, entry: dict[str, Any]) -> WorksheetInfo:
         can_compare=bool(entry["can_compare"]),
         has_permeable_permissions=bool(entry["permeable_permissions"]),
         permeable_permission_values=tuple(entry["permeable_permission_values"] or ()),
+        mtl_only_columns=tuple(entry["mtl_only_columns"] or ()),
     )
 
 

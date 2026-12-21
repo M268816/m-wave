@@ -80,7 +80,7 @@ class TaskRunner:
 
     @property
     def is_busy(self) -> bool:
-        """True from ``start`` until ``on_done`` has finished on the UI thread."""
+        """True from ``start`` until the task's result reaches the UI thread."""
         return self._running_task_name is not None
 
     @property
@@ -140,8 +140,7 @@ class TaskRunner:
     def _finish_on_ui_thread(
         self, result: TaskResult, on_done: Callable[[TaskResult], None]
     ) -> None:
-        try:
-            on_done(result)
-        finally:
+        with self._lock:
             self._running_task_name = None
-            self._debug.info("Task finished: %s", result.task_name)
+        self._debug.info("Task finished: %s", result.task_name)
+        on_done(result)

@@ -43,6 +43,7 @@ class AppPaths:
     images_dir: Path
     instructions_dir: Path
     logo_path: Path
+    logo_ts_path: Path
 
     # Large files shipped next to the .exe (not inside it), e.g. the demo video
     extras_dir: Path
@@ -74,6 +75,7 @@ class AppPaths:
             images_dir=assets_dir / "images",
             instructions_dir=assets_dir / "instruction_files",
             logo_path=assets_dir / "images" / "logo.png",
+            logo_ts_path=assets_dir / "images" / "logo-transparent.ico",
             extras_dir=extras_dir,
             writable_root=writable_root,
             logs_dir=writable_root / "logs",

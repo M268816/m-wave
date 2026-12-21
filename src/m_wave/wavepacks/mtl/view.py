@@ -10,7 +10,8 @@ The MTL WavePack screen.
     | [MTL/CMD workbook: path .................] [Pick file] [Import]  |
     | [PI Builder CSV:   path .................] [Pick file]           |
     +-- Options -------------------------------------------------------+
-    | [Filter ......]  [MTL/CMD table      v]  [Security v]  Rev: 12   |
+    | [Filter ......................................................]  |
+    | [MTL/CMD table      v]  [Security v]                   Rev: 12   |
     +-- Journal -------------------------------------------------------+
     | ...                                                              |
     +------------------------------------------------------------------+
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -135,21 +137,21 @@ class MtlView(WavePackView):
             label="Filter (compare only)",
             hint_text="e.g. *TIC-101*",
             dense=True,
-            expand=2,
+            expand=1,
         )
         self.worksheet_box = ft.Dropdown(
             label="MTL/CMD table",
             options=[ft.DropdownOption(name) for name in worksheet_names],
             value=worksheet_names[0] if worksheet_names else None,
             dense=True,
-            expand=3,
+            expand=2,
         )
         self.security_box = ft.Dropdown(
             label="Check security strings",
             options=[ft.DropdownOption(choice) for choice in SECURITY_CHOICES],
             value=SECURITY_NOT_CHOSEN,
             dense=True,
-            expand=2,
+            expand=1,
         )
         self.revision_field = ft.TextField(
             label="MTL revision",
@@ -163,9 +165,14 @@ class MtlView(WavePackView):
             ft.Row(
                 [
                     self.filter_field,
+                ],
+                spacing=SPACING,
+            ),
+            ft.Row(
+                [
+                    self.revision_field,
                     self.worksheet_box,
                     self.security_box,
-                    self.revision_field,
                 ],
                 spacing=SPACING,
             ),
@@ -213,24 +220,47 @@ class MtlView(WavePackView):
                 "No imported MTL yet. Use Import to download the current one."
             )
 
-    def _select_mtl(self, path: Path) -> None:
-        """Show the file and read its revision on a worker thread (openpyxl, no Excel)."""
-        self.mtl_row.set_path(path)
-        self.revision_field.value = REVISION_READING
-        self.start_background_task(
-            "Reading the MTL revision",
-            work=lambda: read_last_revision(path),
-            on_done=self._on_revision_read,
-        )
-
-    def _on_revision_read(self, result: TaskResult) -> None:
+    def _on_revision_read(self, path: Path, result: TaskResult) -> None:
+        selected = self.mtl_row.selected_path
+        if selected != path:
+            self.write_line(
+                f"Ignored the revision of {path.name}; another file is selected now."
+            )
+            if selected is not None:
+                self._read_revision(selected)
+            return
         if result.succeeded:
             self.revision_field.value = str(result.value)
             self.write_line(f"Selected MTL revision: {result.value}")
             self.write_line("If this is not the current revision, use Import.")
         else:
             self.revision_field.value = REVISION_UNREADABLE
-            self.write_line(f"Could not read the MTL revision: {result.error}")
+            self.write_line(f"Could not read the MLT revision: {result.error}")
+
+    def _read_revision(self, path: Path) -> None:
+        self.revision_field.value = REVISION_READING
+        self.write_line(f"Reading the revision of {path.name}...")
+
+        def work() -> str:
+            started = time.perf_counter()
+            revision = read_last_revision(path)
+            self.reporter.debug.info(
+                "Read revision of %s in %.1f s",
+                path.name,
+                time.perf_counter() - started,
+            )
+            return revision
+
+        self.start_background_task(
+            "Reading the MTL revision.",
+            work=work,
+            on_done=lambda result: self._on_revision_read(path, result),
+        )
+
+    def _select_mtl(self, path: Path) -> None:
+        """Show the file and read its revision on a worker thread (openpyxl, no Excel)."""
+        self.mtl_row.set_path(path)
+        self._read_revision(path)
 
     @property
     def shown_revision(self) -> str | None:
@@ -287,6 +317,10 @@ class MtlView(WavePackView):
         problems = []
         if self.mtl_row.selected_path is None:
             problems.append("Pick the MTL/CMD workbook, or use Import.")
+        elif self.revision_field.value == REVISION_READING:
+            problems.append(
+                "The MTL revision is still being read. Wait a moment, then try again."
+            )
         elif self.shown_revision is None:
             problems.append("The MTL revision has not been read. Pick the file again.")
         if self.pi_builder_row.selected_path is None:

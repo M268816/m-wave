@@ -25,8 +25,8 @@ import flet as ft
 
 from m_wave.core.preferences import DEFAULT_THEME
 
-SPACING = 8  # the one gap used between controls
-JOURNAL_TEXT_SIZE = 13
+SPACING = 4  # the one gap used between controls
+JOURNAL_TEXT_SIZE = 14
 # The journal draws boxes with characters, so it needs a fixed-width font.
 # Consolas ships with Windows; the fallbacks cover macOS and Linux.
 JOURNAL_TEXT_STYLE = ft.TextStyle(

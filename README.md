@@ -37,11 +37,12 @@ every result.
 2. **Nothing is dropped silently.** Every CSV row is rejected, inserted,
    updated or unchanged, and every MTL row is kept. If the numbers do not add
    up, nothing is written.
-3. **The MTL defines the columns.** Unknown CSV columns, missing key columns,
-   duplicate keys or a missing `Version` column stop the run before anything
-   is written.
-4. **Only changed cells are written.** A blank CSV cell clears the MTL value;
-   every cleared value is listed in `cleared_values.csv`.
+3. **The MTL defines the schema.** PI Builder columns the MTL table doesn't use are
+   left out and listed in the journal. If the CSV is missing any MTL column, a key
+   column, or has duplicate keys, the run stops before anything is written.
+4. **Every MTL column is compared.** The CSV must include every MTL column except
+   `Version`. A blank CSV cell clears the MTL value, and every cleared value is
+   listed in `cleared_values.csv`.
 5. **Version.** Inserted and changed records get the MTL revision + 1. The
    revision is read from the workbook itself and must match the one shown on
    screen. Revisions must be whole numbers.
@@ -149,6 +150,7 @@ $env:M_WAVE_DEV_PACKS = "1"     # also show developer-only WavePacks
 ### Checks
 
 ```powershell
+uv run poe run         # runs "python -m m_wave"
 uv run poe check       # Ruff lint + format check, Pyright, pytest
 uv run poe test        # only the tests
 uv run poe security    # pip-audit and Bandit

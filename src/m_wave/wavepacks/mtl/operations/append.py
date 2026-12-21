@@ -13,10 +13,12 @@ Design rules (agreed during the 1.0.0 append investigation)
 2. NO SILENT DROPS. Every CSV row ends up in exactly one bucket:
        rejected | inserted | updated | unchanged
    and every MTL row is kept. If the numbers do not add up, nothing is written.
-3. THE MTL IS THE SCHEMA. Unknown CSV columns, missing key columns, duplicate
-   keys or a missing Version column stop the run before anything is written.
-4. COLUMN-SCOPED UPDATES. Only columns present in the CSV are written. A BLANK
-   CSV cell DOES clear the MTL value; every cleared value is listed in
+3. THE MTL IS THE SCHEMA. PI Builder columns the mtl table does not use are left
+   out and listed in the journal and dropped_csv_columns.csv. MTL columns missing
+   from the CSV, missing key columns, duplicate keys or a missing Version column
+   stop the run before anything is written.
+4. EVERY MTL COLUMN IS COMPARED. The CSV must supply every MTL column except Version.
+   A blank CSV cell DOES CLEAR the MTL value; every cleared value is listed in
    cleared_values.csv for review.
 5. VERSION. Inserted and changed records get (MTL revision + 1). Unchanged
    records keep their Version.
@@ -81,6 +83,7 @@ class AppendOutcome:
     rows_rejected: int = 0
     rows_in_mtl_after: int = 0
     blank_key_mtl_rows: int = 0
+    dropped_csv_columns: list[str] = field(default_factory=list)
     inserted_keys: list[str] = field(default_factory=list)
     updated_keys: list[str] = field(default_factory=list)
     unchanged_keys: list[str] = field(default_factory=list)
@@ -184,6 +187,8 @@ def plan_append(
         if mtl_row is None:  # INSERT
             row: dict[str, Any] = {column: None for column in columns}
             for column in csv.columns:
+                if column in table.worksheet.mtl_only_columns:
+                    continue
                 row[column] = _excel_value(csv.at[csv_row, column])
             row[VERSION_COLUMN] = new_version
             new_rows.append(row)
@@ -340,9 +345,30 @@ class AppendRun:
         )
         return current + 1
 
+    @staticmethod
+    def _similar_column_names(missing: list[Any], extra: list[Any]) -> dict[str, str]:
+        """
+        Missing MTL columns that only differ from a CSV column by case or spaces.
+        """
+
+        def simplified(name: Any) -> str:
+            return " ".join(str(name).split()).casefold()
+
+        extra_by_simplified = {simplified(column): str(column) for column in extra}
+        return {
+            str(column): extra_by_simplified[simplified[column]]
+            for column in missing
+            if simplified(column) in extra_by_simplified
+        }
+
     def _check_columns(
         self, mtl: pd.DataFrame, csv: pd.DataFrame, keys: list[str]
     ) -> pd.DataFrame:
+        """
+        The MTL table is the schema, pi builder columns not in the mtl are dropped,
+        mtl columns except version must be in the csv (missing columsn stop the run),
+        the version is always set by m-wave
+        """
         if VERSION_COLUMN not in mtl.columns:
             raise RunStopped(
                 "Checking columns", f'The MTL table has no "{VERSION_COLUMN}" column.'
@@ -361,25 +387,48 @@ class AppendRun:
             )
             csv = csv.drop(columns=[VERSION_COLUMN])
 
-        unknown = sorted(map(str, set(csv.columns) - set(mtl.columns)))
-        if unknown:
-            raise RunStopped(
-                "Checking columns",
-                "The PI Builder CSV has column(s) the MTL table does not: "
-                f"{', '.join(unknown)}. Check that the correct file and worksheet were selected.",
+        # Remove extra PI Builder columns
+        mtl_columns = set(mtl.columns)
+        extra_columns = [col for col in csv.columns if col not in mtl_columns]
+
+        if extra_columns:
+            csv = csv.drop(columns=extra_columns)
+            extra_names = [str(col) for col in extra_columns]
+            self.outcome.dropped_csv_columns = extra_names
+            self.reporter.artifacts.save_csv(
+                "dropped_csv_columns.csv",
+                [(name,) for name in extra_names],
+                "PI Builder columns the MTL table does not use (left out)",
+                headers=["column"],
             )
-        not_in_csv = [
-            c for c in mtl.columns if c not in csv.columns and c != VERSION_COLUMN
-        ]
-        if not_in_csv:
-            message = (
-                f"{len(not_in_csv)} MTL column(s) are not in the CSV and keep their "
-                f"MTL values: {', '.join(map(str, not_in_csv))}"
+            self.journal.info(
+                f"The PI Builder CSV has {len(extra_names)} column(s) this MTL table "
+                f"does not use. They were left out of the append operation: "
+                f"{', '.join(extra_names)}"
             )
-            self.journal.warning(message)
-            self.outcome.add_issue("Columns not in the CSV", message, Severity.WARNING)
-        else:
-            self.journal.info("✅ The CSV columns match the MTL table.")
+
+        required = [col for col in mtl.columns if col != VERSION_COLUMN]
+        missing = [col for col in required if col not in csv.columns]
+
+        if missing:
+            missing_names = [str(col) for col in missing]
+            detail = (
+                f"The PI Builder CSV is missing {len(missing_names)} colum(s) the "
+                f"MTL table needs: {', '.join(missing_names)}. The append operation "
+                f"cannot run without them. Export these columns from PI Builder and "
+                f"try again. Nothing was written."
+            )
+            for wanted, found in self._similar_column_names(
+                missing, extra_columns
+            ).items():
+                detail += (
+                    f" The CSV has '{found}', which may be '{wanted}' with different "
+                    "spelling, spacing or case."
+                )
+            self.journal.error(detail)
+            raise RunStopped("Checking columns", detail)
+
+        self.journal.info("✅ The CSV columns match the MTL table.")
         return csv
 
     def _reject_rows_without_keys(

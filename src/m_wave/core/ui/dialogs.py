@@ -41,6 +41,11 @@ _LEVEL_ICONS = {
     MessageLevel.ERROR: (ft.Icons.ERROR_OUTLINE, ft.Colors.ERROR),
 }
 
+ICON_SIZE = 32
+TITLE_SIZE = 20
+CONTENT_SIZE = 16
+BUTTON_TEXT_SIZE = 14
+
 
 class Dialogs:
     def __init__(self, page: ft.Page) -> None:
@@ -66,7 +71,7 @@ class Dialogs:
         await self._show(
             title,
             text,
-            ft.Icon(icon, color=colour, size=32),
+            ft.Icon(icon, color=colour, size=ICON_SIZE),
             buttons=[("OK", None, True)],
             default=None,
         )
@@ -82,7 +87,7 @@ class Dialogs:
         answer = await self._show(
             title,
             text,
-            ft.Icon(ft.Icons.HELP_OUTLINE, color=ft.Colors.PRIMARY, size=32),
+            ft.Icon(ft.Icons.HELP_OUTLINE, color=ft.Colors.PRIMARY, size=ICON_SIZE),
             buttons=[(no_text, False, False), (yes_text, True, True)],
             default=False,
         )
@@ -136,12 +141,13 @@ class Dialogs:
             dialog = ft.AlertDialog(
                 modal=True,
                 icon=icon,
-                title=ft.Text(title),
-                content=ft.Text(text, selectable=True),
+                title=ft.Text(title, size=TITLE_SIZE),
+                content=ft.Text(text, selectable=True, size=CONTENT_SIZE),
                 scrollable=True,
                 actions=[
                     (ft.FilledButton if primary else ft.TextButton)(
-                        label, on_click=lambda _e, value=value: choose(value)
+                        ft.Text(label, size=BUTTON_TEXT_SIZE),
+                        on_click=lambda _e, value=value: choose(value),
                     )
                     for label, value, primary in buttons
                 ],
