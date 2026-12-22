@@ -6,7 +6,23 @@
   help coworkers change the tool: the code map, the rules that must not
   break (Append writes through Excel only), tooling, recipes and pitfalls.
 
-## 2.0.0-rc.1 (21 Dec 2026): Compare without Excel
+## 2.0.0-rc.2 (21 Dec 2026): security poe setup
+- **uv run poe security** should now be used for security checking, removing
+  security_checks.bat
+- added security-gitleaks to poe
+- added release-tasks.md, tracker for 2.0.0 release bug fixes and additions.
+- changed append logic to remove mtl-only columns from the required column check on
+  CSV columns
+- The append verification step failed when it detected different carriage return
+  values. Updated append verificaiton step to normalize carriage returns.
+- Updated About logo to use the transparent version.
+- Updated New Version append to a decimal string to match the MTL ("*.0")
+- Added a reviewer signoff on the bottom of the cover pages on the mtl/cmd
+  pdf reports.
+
+
+
+## 2.0.0-rc.1 (21 Dec 2026): Initial RC fixes
 - uv run poe build-exe does not build one-file executables, instead building
   will use the folder option to help with startup times.
 - Added a rotating lambda symbol to help communicate the app has not stalled

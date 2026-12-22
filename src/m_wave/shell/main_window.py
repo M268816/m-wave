@@ -281,7 +281,7 @@ class MainWindow:
 
     async def _on_about_clicked(self, _event: ft.Event[ft.PopupMenuItem]) -> None:
         await self.dialogs.show_custom(
-            build_about_dialog(self.page, self._app_paths.logo_path)
+            build_about_dialog(self.page, self._app_paths.logo_ts_path)
         )
 
     def _on_report_option_changed(self) -> None:

@@ -19,12 +19,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reportlab.platypus import Flowable, Paragraph, Spacer
+from reportlab.platypus import (
+    Flowable,
+    FrameBreak,
+    NextPageTemplate,
+    PageBreak,
+    Paragraph,
+    Spacer,
+)
 
 from m_wave.core.reporting.artifacts import Artifact
 from m_wave.core.reporting.issues import ReportIssue
 from m_wave.core.reporting.pdf.builder import PDFReportTemplate
 from m_wave.core.reporting.pdf.components import (
+    BottomAligned,
     data_metric_grid,
     data_table,
     empty_state,
@@ -32,6 +40,7 @@ from m_wave.core.reporting.pdf.components import (
     issue_table_section,
     note_box,
     on_new_page,
+    reviewer_signoff,
     section_heading,
     status_banner,
 )
@@ -161,21 +170,27 @@ class CompareReport(PDFReportTemplate):
         return "No comparison result was recorded."
 
     def build_components(self, text_styles: TextStyles, width: float) -> list[Flowable]:
-        first_page = [
+        cover_page = [
             status_banner(text_styles, self.status, self.status_message, width),
             Spacer(1, Sizing.GAP_SECTION),
             *self._summary(text_styles, width),
-            *issue_table_section(
-                text_styles,
-                self.result.issues,
-                width,
-                heading="Problems During the Run",
-                no_issues_text="The comparison ran without problems. Any differences "
-                "are listed on the following pages.",
-            ),
+            FrameBreak(),
+            BottomAligned(reviewer_signoff(text_styles), Sizing.SIGNOFF_FRAME_HEIGHT),
+            NextPageTemplate("report"),
+            PageBreak(),
         ]
         return [
-            *first_page,
+            *cover_page,
+            *on_new_page(
+                issue_table_section(
+                    text_styles,
+                    self.result.issues,
+                    width,
+                    heading="Problems During the Run",
+                    no_issues_text="The comparison ran without problems. Any differences "
+                    "are listed on the following pages.",
+                )
+            ),
             *on_new_page(self._column_counts(text_styles, width)),
             *on_new_page(self._differences(text_styles, width)),
             *on_new_page(self._security(text_styles, width)),
@@ -441,16 +456,22 @@ class AppendReport(PDFReportTemplate):
             ("Input rows rejected", thousands(o.rows_rejected)),
             ("MTL rows after", thousands(o.rows_in_mtl_after)),
         ]
-        first_page = [
+        cover_page = [
             status_banner(text_styles, self.status, self.status_message, width),
             Spacer(1, Sizing.GAP_SECTION),
             section_heading(text_styles, "Summary"),
-            Spacer(1, Sizing.GAP_SECTION),
-            data_metric_grid(text_styles, metrics, width, columns=4),
-            *issue_table_section(text_styles, o.issues, width),
+            data_metric_grid(text_styles, metrics, width, columns=3),
+            FrameBreak(),
+            BottomAligned(
+                reviewer_signoff(text_styles),
+                Sizing.SIGNOFF_FRAME_HEIGHT,
+            ),
+            NextPageTemplate("report"),
+            PageBreak(),
         ]
         return [
-            *first_page,
+            *cover_page,
+            *on_new_page(issue_table_section(text_styles, o.issues, width)),
             *on_new_page(self._row_accounting(text_styles, width)),
             *on_new_page(self._changed_keys(text_styles, width)),
             *on_new_page(

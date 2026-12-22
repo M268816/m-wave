@@ -175,7 +175,7 @@ def data_metric_grid(
     text_styles: TextStyles,
     metrics: Sequence[tuple[str, str]],
     width: float,
-    columns: int = 4,
+    columns: int = 3,
 ) -> Flowable:
     """
     A row of metric cards: small uppercase label above a large value, with the
@@ -274,6 +274,64 @@ def section_heading(text_styles: TextStyles, text: str) -> Flowable:
         )
     )
     return heading
+
+
+def reviewer_signoff(text_styles: TextStyles) -> Flowable:
+    """A section heading with the hairline rule beneath it."""
+    signoff = Table(
+        [
+            [Paragraph("Reviewed By / Date:", text_styles.subtitle), "", "", ""],
+        ],
+    )
+    signoff.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, 0), 1, colors.black),
+                ("LINEBELOW", (0, 0), (-1, -1), 1.5, ColorPalette.INK),
+                ("SPAN", (1, 0), (-1, 0)),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    note = Table(
+        [
+            [
+                Paragraph(
+                    "By signing this cover page, I confirm that I have reviewed the "
+                    "complete report, including all pages that follow, and approve it "
+                    "for its intended use. This signature applies to the report as a "
+                    "whole; page-by-page signatures or initials are not required.",
+                    text_styles.note,
+                )
+            ]
+        ]
+    )
+    note.setStyle(
+        TableStyle(
+            [
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]
+        )
+    )
+    inner = Table([[signoff], [note]])
+    inner.setStyle(
+        TableStyle(
+            [
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 1),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]
+        )
+    )
+
+    return inner
 
 
 def data_table(
@@ -478,3 +536,30 @@ def file_table_section(
         Spacer(1, 10),
         table,
     ]
+
+
+class BottomAligned(Flowable):
+    """Fill a reserved frame and draw its content at the frame's bottom."""
+
+    def __init__(self, content: Flowable, frame_height: float) -> None:
+        super().__init__()
+        self.content = content
+        self.frame_height = frame_height
+
+    def wrap(self, avail_width: float, avail_height: float) -> tuple[float, float]:
+        _, content_height = self.content.wrap(avail_width, self.frame_height)
+
+        if content_height > self.frame_height:
+            raise ValueError(
+                "Sign-off content is taller than its reserved frame. "
+                "Increase Sizing.SIGNOFF_FRAME_HEIGHT."
+            )
+
+        self.width = avail_width
+        self.height = self.frame_height
+        return self.width, self.height
+
+    def draw(self) -> None:
+        # The wrapper fills the frame. Drawing its content at y=0 puts it
+        # against the frame's bottom edge.
+        self.content.drawOn(self.canv, 0, 0)

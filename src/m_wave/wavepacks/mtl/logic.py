@@ -172,6 +172,7 @@ def run_append(reporter: Reporter, request: MtlRequest) -> AppendReport:
         _require_files(request)
         table = _table_for(config, request)
         assert request.mtl_path and request.pi_builder_path
+        reporter.notifier.progress("Checking MTL Revision...", 5.0)
         revision = read_checked_revision(request)
         journal.info(f"Source MTL revision (read from the file): {revision}")
 

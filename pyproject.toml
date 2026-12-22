@@ -1,6 +1,6 @@
 [project]
 name = "m-wave"
-version = "2.0.0-rc.1"
+version = "2.0.0-rc.2"
 description = "An application that helps Jaffrey PI developers with configurations."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -70,28 +70,31 @@ extend-select = ["I"]
 path = "src/m_wave"
 
 [tool.poe.tasks]
+# running
 run = "python -m m_wave"
+dev = "flet run -d -r"  # run when venv is active
 
-# run when venv is active
-dev = "flet run -d -r"
-
-lint = "ruff check src"
+# formatting testing
 format = "ruff format src"
+lint = "ruff check src"
 format-check = "ruff format --check src"
-security-audit = "pip-audit --local --skip-editable"
-security-bandit = "bandit -r src/m_wave"
-# Pyright catches attribute errors Ruff cannot see (it found three crashers
-# in v1.4.8), so it is part of "check".
 typecheck = "pyright src/m_wave"
 test = "pytest"
-# The one-file exe (Flet client included); see setup/build_exe.py
+
+# security
+security-audit = "pip-audit --local --skip-editable -f json -o security_checks/sec-pip-audit.json -v"
+security-bandit = "bandit -r src/m_wave -f json -o security_checks/sec-bandit.json -v"
+security-gitleaks = "gitleaks detect --source . --report-format json --report-path security_checks/sec-gitleaks.json --verbose"
+
+# building
 build-exe = "python setup/build_exe.py"
 
 [tool.poe.tasks.check]
 sequence = ["lint", "format-check", "typecheck", "test"]
 
 [tool.poe.tasks.security]
-sequence = ["security-audit", "security-bandit"]
+sequence = ["security-audit", "security-bandit", "security-gitleaks"]
+ignore_fail = "return_non_zero"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

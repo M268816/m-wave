@@ -192,7 +192,43 @@ class PDFReportBuilder:
             creator="Workbook Automation & Verification Engine",
         )
 
-        frame = Frame(
+        # new code here i guess
+
+        signoff_y = Sizing.MARGIN_BOTTOM
+        cover_content_y = signoff_y + Sizing.SIGNOFF_FRAME_HEIGHT + Sizing.SIGNOFF_GAP
+        cover_content_top = self.page_size[1] - Sizing.MARGIN_TOP
+        cover_content_height = cover_content_top - cover_content_y
+
+        if cover_content_height <= 0:
+            raise ValueError("The cover page has no room for its content.")
+
+        cover_content_frame = Frame(
+            Sizing.MARGIN_LEFT,
+            cover_content_y,
+            self.frame_width,
+            cover_content_height,
+            leftPadding=0,
+            rightPadding=0,
+            topPadding=0,
+            bottomPadding=0,
+            id="cover-content",
+            showBoundary=0,
+        )
+
+        cover_signoff_frame = Frame(
+            Sizing.MARGIN_LEFT,
+            signoff_y,
+            self.frame_width,
+            Sizing.SIGNOFF_FRAME_HEIGHT,
+            leftPadding=0,
+            rightPadding=0,
+            topPadding=0,
+            bottomPadding=0,
+            id="cover-signoff",
+            showBoundary=0,
+        )
+
+        body_frame = Frame(
             Sizing.MARGIN_LEFT,
             Sizing.MARGIN_BOTTOM,
             self.frame_width,
@@ -202,9 +238,17 @@ class PDFReportBuilder:
             topPadding=0,
             bottomPadding=0,
             id="content",
+            showBoundary=0,
         )
 
-        document.addPageTemplates([PageTemplate(id="report", frames=[frame])])
+        document.addPageTemplates(
+            [
+                PageTemplate(
+                    id="cover", frames=[cover_content_frame, cover_signoff_frame]
+                ),
+                PageTemplate(id="report", frames=[body_frame]),
+            ]
+        )
 
         elements: list[Flowable] = []
         elements.extend(

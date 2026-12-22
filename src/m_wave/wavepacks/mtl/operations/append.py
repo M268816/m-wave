@@ -17,7 +17,8 @@ Design rules (agreed during the 1.0.0 append investigation)
    out and listed in the journal and dropped_csv_columns.csv. MTL columns missing
    from the CSV, missing key columns, duplicate keys or a missing Version column
    stop the run before anything is written.
-4. EVERY MTL COLUMN IS COMPARED. The CSV must supply every MTL column except Version.
+4. EVERY MTL COLUMN IS COMPARED. The CSV must supply every MTL column except Version
+   and columns represented in table.worksheet.mtl_only_columns in the configuration.
    A blank CSV cell DOES CLEAR the MTL value; every cleared value is listed in
    cleared_values.csv for review.
 5. VERSION. Inserted and changed records get (MTL revision + 1). Unchanged
@@ -84,6 +85,7 @@ class AppendOutcome:
     rows_in_mtl_after: int = 0
     blank_key_mtl_rows: int = 0
     dropped_csv_columns: list[str] = field(default_factory=list)
+    ignored_csv_columns: list[str] = field(default_factory=list)
     inserted_keys: list[str] = field(default_factory=list)
     updated_keys: list[str] = field(default_factory=list)
     unchanged_keys: list[str] = field(default_factory=list)
@@ -121,6 +123,15 @@ def same_value(a: Any, b: Any) -> bool:
     return canonical_value(a) == canonical_value(b)
 
 
+def _verification_value(value: Any) -> str | None:
+    """Normalize Excel carriage-return escapes and line endings for comparison."""
+    if value is None or pd.isna(value):
+        return None
+    text = str(value).replace("_x000D_", "\r")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return canonical_value(text)
+
+
 def _excel_value(value: Any) -> Any:
     """<NA> / NaN become None, so xlwings writes an empty cell."""
     return None if pd.isna(value) else value
@@ -152,7 +163,7 @@ def _has_key(key_frame: pd.DataFrame, keys: list[str]) -> pd.Series:
 def plan_append(
     mtl: pd.DataFrame,
     csv: pd.DataFrame,
-    new_version: int,
+    new_version: str,
     table: TableContext,
     reporter: Reporter,
 ) -> AppendPlan:
@@ -294,11 +305,13 @@ class AppendRun:
         new_version = self._next_version(source_revision)
 
         self.journal.heading("Step 1: Read the full MTL table and PI Builder CSV")
+        self.notifier.progress("Reading data tables...", 10.0)
         mtl = self.read_mtl_table(mtl_path, self.table).reset_index(drop=True)
         csv = self.read_csv(csv_path, self.table, self.reporter).reset_index(drop=True)
         outcome.rows_in_mtl_before = len(mtl)
         outcome.rows_in_csv = len(csv)
         self.journal.info(f"MTL rows: {len(mtl):,}   PI Builder rows: {len(csv):,}")
+        self.notifier.progress("Saving 'as read' artifacts...", 20.0)
         self.reporter.artifacts.save_csv(
             "mtl_before_append.csv", mtl, "The MTL table as read"
         )
@@ -307,13 +320,19 @@ class AppendRun:
         )
 
         self.journal.heading("Step 2: Check columns, keys and duplicates")
-        csv = self._check_columns(mtl, csv, keys)
+        self.notifier.progress("Checking columns...", 30.0)
+        csv = self._check_columns(mtl, csv, keys, self.table, outcome)
+        self.notifier.progress("Rejecting rows without keys...", 40.0)
         csv = self._reject_rows_without_keys(csv, keys)
+        self.notifier.progress("Removing excel artifacts...", 50.0)
         csv = remove_excel_text_prefix(csv, self.table)
+        self.notifier.progress("Checking for duplicate keys...", 60.0)
         self._check_duplicate_keys(mtl, csv, keys)
 
         self.journal.heading("Step 3: Plan the update and insert")
+        self.notifier.progress("Planning the update...", 70.0)
         plan = plan_append(mtl, csv, new_version, self.table, self.reporter)
+        self.notifier.progress("Recording the plan...", 80.0)
         self._record_plan(plan)
         self._check_every_row_is_accounted_for(mtl, plan, keys)
 
@@ -323,14 +342,18 @@ class AppendRun:
             return outcome
 
         self.journal.heading("Step 4: Write to a copy of the MTL and verify it")
+        self.notifier.progress("Verifying...", 95.0)
         self._write_and_verify(mtl_path, plan.table)
         return outcome
 
     # ------------------------------------------------------------------
     # Checks
     # ------------------------------------------------------------------
-    def _next_version(self, revision: str) -> int:
-        """Revisions are whole numbers. Anything else stops the run (3.10 must not become 4.1)."""
+    def _next_version(self, revision: str) -> str:
+        """
+        Revisions are whole numbers displayed as decimals to a single thenths place
+        (22.0, 23.0, 24.0). Anything else stops the run (3.10 must not become 4.1).
+        """
         try:
             current = int(revision.strip())
         except ValueError:
@@ -339,11 +362,12 @@ class AppendRun:
                 f'The MTL revision "{revision}" is not a whole number, so new '
                 "records cannot be versioned.",
             ) from None
-        self.outcome.new_version = str(current + 1)
+        decimal_string = f"{(current + 1):.1f}"
+        self.outcome.new_version = decimal_string
         self.journal.info(
-            f"MTL revision: {current}. Changed records get Version {current + 1}."
+            f"MTL revision: {current}. Changed records get Version {decimal_string}."
         )
-        return current + 1
+        return decimal_string
 
     @staticmethod
     def _similar_column_names(missing: list[Any], extra: list[Any]) -> dict[str, str]:
@@ -356,18 +380,23 @@ class AppendRun:
 
         extra_by_simplified = {simplified(column): str(column) for column in extra}
         return {
-            str(column): extra_by_simplified[simplified[column]]
+            str(column): extra_by_simplified[simplified(column)]
             for column in missing
             if simplified(column) in extra_by_simplified
         }
 
     def _check_columns(
-        self, mtl: pd.DataFrame, csv: pd.DataFrame, keys: list[str]
+        self,
+        mtl: pd.DataFrame,
+        csv: pd.DataFrame,
+        keys: list[str],
+        table: TableContext,
+        outcome: AppendOutcome,
     ) -> pd.DataFrame:
         """
         The MTL table is the schema, pi builder columns not in the mtl are dropped,
-        mtl columns except version must be in the csv (missing columsn stop the run),
-        the version is always set by m-wave
+        mtl columns except version and 'mtl_only_columns' must be in the csv
+        (missing columns stop the run), the version is always set by m-wave
         """
         if VERSION_COLUMN not in mtl.columns:
             raise RunStopped(
@@ -383,13 +412,31 @@ class AppendRun:
                 )
         if VERSION_COLUMN in csv.columns:
             self.journal.info(
-                f'The PI Builder "{VERSION_COLUMN}" column is ignored; M-WAVE sets it.'
+                f'The PI Builder "{VERSION_COLUMN}" column shall be ignored; '
+                "M-WAVE sets it instead."
             )
             csv = csv.drop(columns=[VERSION_COLUMN])
 
         # Remove extra PI Builder columns
         mtl_columns = set(mtl.columns)
         extra_columns = [col for col in csv.columns if col not in mtl_columns]
+        mtl_only_csv_columns = [
+            col for col in csv.columns if col in table.worksheet.mtl_only_columns
+        ]
+
+        if mtl_only_csv_columns:
+            csv.drop(columns=mtl_only_csv_columns)
+            outcome.ignored_csv_columns = mtl_only_csv_columns
+            self.reporter.artifacts.save_csv(
+                "ignored_csv_columns.csv",
+                [(name,) for name in mtl_only_csv_columns],
+                "MTL/CMD columns that shall only be updated manually, "
+                "caught in the PI Builder CSV. (ignored)",
+                headers="column",
+            )
+            self.journal.info(
+                f"MTL-only csv columns were ignored: {', '.join(mtl_only_csv_columns)}"
+            )
 
         if extra_columns:
             csv = csv.drop(columns=extra_columns)
@@ -408,12 +455,15 @@ class AppendRun:
             )
 
         required = [col for col in mtl.columns if col != VERSION_COLUMN]
+        required = [
+            col for col in required if col not in table.worksheet.mtl_only_columns
+        ]
         missing = [col for col in required if col not in csv.columns]
 
         if missing:
             missing_names = [str(col) for col in missing]
             detail = (
-                f"The PI Builder CSV is missing {len(missing_names)} colum(s) the "
+                f"The PI Builder CSV is missing {len(missing_names)} column(s) the "
                 f"MTL table needs: {', '.join(missing_names)}. The append operation "
                 f"cannot run without them. Export these columns from PI Builder and "
                 f"try again. Nothing was written."
@@ -675,13 +725,13 @@ class AppendRun:
         elif list(readback.columns) != list(planned.columns):
             problem = "The saved table's columns differ from the plan."
         else:
-            # Cell by cell, in written order, with the same canonical spelling
-            # as change detection.
+            # Compare values in written order, normalizing Excel's equivalent
+            # carriage-return escapes and line endings on both sides.
             want = planned.reset_index(drop=True).apply(
-                lambda col: col.map(canonical_value)
+                lambda col: col.map(_verification_value)
             )
             got = readback.reset_index(drop=True).apply(
-                lambda col: col.map(canonical_value)
+                lambda col: col.map(_verification_value)
             )
             differing_rows = (
                 want.fillna("<blank>").values != got.fillna("<blank>").values

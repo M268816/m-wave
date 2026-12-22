@@ -11,7 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import mm
+from reportlab.lib.units import inch, mm
 
 from m_wave.core.reporting.status import RunStatus
 
@@ -98,6 +98,9 @@ class Sizing:
 
     FOOTER_OFFSET = 10 * mm
 
+    SIGNOFF_FRAME_HEIGHT = 1.1 * inch
+    SIGNOFF_GAP = 0.2 * inch
+
 
 class TextStyles:
     """
@@ -111,32 +114,32 @@ class TextStyles:
         self.title = ParagraphStyle(
             name="ReportTitle",
             fontName=FONT_BOLD,
-            fontSize=25,
-            leading=28,
+            fontSize=20,
+            leading=20,
             textColor=ColorPalette.BRAND,
         )
 
         self.subtitle = ParagraphStyle(
             name="ReportSubtitle",
             fontName=FONT_BODY,
-            fontSize=10,
-            leading=15,
+            fontSize=12,
+            leading=16,
             textColor=ColorPalette.MUTED,
         )
 
         self.metadata = ParagraphStyle(
             name="ReportMetadata",
             fontName=FONT_BODY,
-            fontSize=9,
-            leading=13,
+            fontSize=8,
+            leading=12,
             textColor=ColorPalette.MUTED,
         )
 
         self.heading = ParagraphStyle(
             name="SectionHeading",
             fontName=FONT_BOLD,
-            fontSize=15,
-            leading=19,
+            fontSize=16,
+            leading=20,
             textColor=ColorPalette.BRAND,
         )
 
@@ -144,52 +147,52 @@ class TextStyles:
             name="Body",
             fontName=FONT_BODY,
             fontSize=10,
-            leading=15,
+            leading=12,
             textColor=ColorPalette.INK,
         )
 
         self.note = ParagraphStyle(
             name="Note",
             fontName=FONT_BODY,
-            fontSize=9,
-            leading=14,
+            fontSize=8,
+            leading=10,
             textColor=ColorPalette.SLATE,
         )
 
         self.status_label = ParagraphStyle(
             name="StatusLabel",
             fontName=FONT_BOLD,
-            fontSize=15,
-            leading=19,
+            fontSize=16,
+            leading=20,
         )
 
         self.status_body = ParagraphStyle(
             name="StatusBody",
             fontName=FONT_BODY,
             fontSize=10,
-            leading=15,
+            leading=16,
         )
 
         self.metric_label = ParagraphStyle(
             name="MetricLabel",
             fontName=FONT_BODY,
             fontSize=8,
-            leading=11,
+            leading=12,
             textColor=ColorPalette.MUTED,
         )
 
         self.metric_value = ParagraphStyle(
             name="MetricValue",
             fontName=FONT_BOLD,
-            fontSize=18,
-            leading=21,
+            fontSize=16,
+            leading=20,
             textColor=ColorPalette.BRAND,
         )
 
         self.table_header = ParagraphStyle(
             name="TableHeader",
             fontName=FONT_BOLD,
-            fontSize=9,
+            fontSize=10,
             leading=12,
             textColor=ColorPalette.WHITE,
         )
@@ -203,7 +206,7 @@ class TextStyles:
         self.cell = ParagraphStyle(
             name="TableCell",
             fontName=FONT_BODY,
-            fontSize=9,
+            fontSize=8,
             leading=12,
             textColor=ColorPalette.INK,
         )
@@ -231,7 +234,7 @@ class TextStyles:
         self.footer = ParagraphStyle(
             name="Footer",
             fontName=FONT_BODY,
-            fontSize=9,
+            fontSize=8,
             leading=12,
             textColor=ColorPalette.MUTED,
             alignment=TA_LEFT,
