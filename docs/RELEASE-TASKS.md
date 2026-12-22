@@ -297,6 +297,33 @@ Advanced filtering features requested. being able to add more arguments and nega
 
 **Acceptance:** Advanced filtering can be used to remove (NOT) and operate (AND, OR) to start. 
 
+### MW-023 — Remove Permission error spam
+**Priority:** P3 · **Criticality:** C1 · **Status:** Open
+
+Stress tests using a full PI Point comparison bogged down the new GUI significantly because the Security Error reporting does not have spam protection. 10k entries all with 2 errors per entry caused 40k rows of spam that caused the app to slow significantly
+
+**Work steps:** Not sure yet, but I need to add spam protection, or remove the errors from the journal and only report them through the pdf and csv files.
+
+**Acceptance:** Mass security string errors stop spamming the GUI.
+
+### MW-024 — Remove Permission error spam
+**Priority:** P2 · **Criticality:** C1 · **Status:** Open
+
+Append function of the MTL/CMD wavepack does not actually use the security string checking I don't think.
+
+**Work steps:** Not sure yet, but I need to investigate this.
+
+**Acceptance:** The append operation has the ability to check security strings before appeding them to the MTL/CMD.
+
+### MW-025 — Reports should not show the first 300 items
+**Priority:** P3 · **Criticality:** C1 · **Status:** Open
+
+PDF reports should show about 50 examples, or the first 50 records of an operation then truncate after that
+
+**Work steps:** Not sure yet, probably a single variable change
+
+**Acceptance:** Large operations don't create PDF reports with man pages of examples, a full review will be needed anyway with that many problems.
+
 ## Suggested change order
 
 1. **Protect data and result correctness:** MW-001–MW-004, with focused regression tests alongside each change.
@@ -320,5 +347,5 @@ Advanced filtering features requested. being able to add more arguments and nega
 
 21 Dec 2026 — Rebased the local tracker on mirror commit `2e321807b6148fa818751029840328ab9c9d3587` (`2.0.0-rc.1`); removed shipped/obsolete items instead of retaining a closed-items catalogue; reset active IDs; added priorities, criticality, work steps, acceptance checks, source links, and a source-only verification caveat.
 
-22 Dex 2026 - Added MW-022, checked off MW-008, and MW-011.
+22 Dec 2026 - Added MW-022, MW-023, MW-024, MW-025. Marked done: MW-008, and MW-011.
 
